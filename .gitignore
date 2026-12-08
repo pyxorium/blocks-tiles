@@ -5,7 +5,7 @@ tile-v4/
 tile-v5/
 tile-v6/
 
-# Drafts: rebuilt by build/make_music.py and build/make_sounds.py; the chosen ones are in tile/
+# Drafts: rebuilt by build/make_music.py and build/make_sounds.py; the chosen ones are in tiles/thunderbird/
 build/music/
 build/sounds-r9/
 

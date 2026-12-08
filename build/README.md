@@ -1,6 +1,6 @@
 # Thunderbird Blocks: how the tile is made
 
-Everything in `..\tile\` is made from what is in this folder. Only `..\tile\` is published (appmosphe.re's
+Everything in `..\tiles\thunderbird\` (Thunderbird Blocks) is made from what is in this folder. Only a tile's folder in `..\tiles\` is published (appmosphe.re's
 Publish uploads every file in the folder it's given, so nothing from here goes in there).
 
 The ClassiCube build runs on Linux (it was made in a Claude chat's sandbox; Ubuntu's `emscripten` 3.1.6).

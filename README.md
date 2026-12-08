@@ -14,8 +14,8 @@ A second tile, **Mandala Blocks** (a working name), will join this repo. Its wor
 
 | Folder | What it holds |
 | --- | --- |
-| `tile/` | The tile exactly as published: the page, the game (`ClassiCube.js`, `static/ClassiCube.wasm.bin`), the packs, the Soria Moria world, the music and sounds, `manifest.json`. Only this folder is published. |
-| `build/` | Everything `tile/` is made from: our patch to ClassiCube, the Python scripts that draw the packs, build the world and make the music and sounds, the page's source, the card pictures, and the checks. **`build/README.md` is the full guide.** |
+| `tiles/thunderbird/` | Thunderbird Blocks exactly as published: the page, the game (`ClassiCube.js`, `static/ClassiCube.wasm.bin`), the packs, the Soria Moria world, the music and sounds, `manifest.json`. Only a folder in `tiles/` is published (each holds only its tile's files). |
+| `build/` | Everything the tiles are made from: our patch to ClassiCube, the Python scripts that draw the packs, build the world and make the music and sounds, the page's source, the card pictures, and the checks. **`build/README.md` is the full guide.** |
 | `lexicons/` | `cafe.thunderbird.blocks.world`, published from thunderbird.cafe. |
 | `scripts/`, `test/` | The lexicon publish script and its tests. |
 | `mandala/` | Mandala Blocks' world generator (stage 1, outside the game): `mandala/README.md`. |
@@ -23,7 +23,7 @@ A second tile, **Mandala Blocks** (a working name), will join this repo. Its wor
 
 ## ClassiCube
 
-The game is ClassiCube by UnknownShadow200, with our changes as one patch (`build/thunderbird-blocks-classicube.patch`). ClassiCube doesn't endorse these tiles. ClassiCube is under the BSD 3-clause licence. Its notice ships with the tile as `tile/LICENSE-ClassiCube.txt`, and it begins:
+The game is ClassiCube by UnknownShadow200, with our changes as one patch (`build/thunderbird-blocks-classicube.patch`). ClassiCube doesn't endorse these tiles. ClassiCube is under the BSD 3-clause licence. Its notice ships with the tile as `tiles/thunderbird/LICENSE-ClassiCube.txt`, and it begins:
 
 > Copyright (c) 2014 - 2024, UnknownShadow200. All rights reserved.
 
@@ -68,7 +68,7 @@ npm run publish-lexicons
 
 ## The art, music and sounds: CC0
 
-The Storybook and Winter texture packs, the Soria Moria world, the six music pieces and the footsteps and block sounds are by Thunderbird Cafe. They're all generated from code for this tile, with no samples, and dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (`tile/ART-LICENSE.txt`). The Soria Moria view is inspired by Theodor Kittelsen's painting "Far, far away he saw something bright and glittering" (1900, public domain).
+The Storybook and Winter texture packs, the Soria Moria world, the six music pieces and the footsteps and block sounds are by Thunderbird Cafe. They're all generated from code for this tile, with no samples, and dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (`tiles/thunderbird/ART-LICENSE.txt`). The Soria Moria view is inspired by Theodor Kittelsen's painting "Far, far away he saw something bright and glittering" (1900, public domain).
 
 ## Not in this repo
 

@@ -1,6 +1,6 @@
 # Keep these byte for byte (no line-ending changes on Windows)
 *.patch -text
-tile/** -text
+tiles/** -text
 *.bin binary
 *.cw binary
 *.wasm binary
