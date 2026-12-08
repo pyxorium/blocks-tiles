@@ -70,16 +70,27 @@ What the patch changes (every change is marked "Block sandbox tile" or "Thunderb
 
 ## The art and the world (CC0)
 
-- `python3 make_pack.py OUT_DIR [storybook|winter] [--no-round8]` writes a pack's `default.zip` (the blocks drawn by
+- `python3 make_pack.py OUT_DIR [storybook|winter|mandala] [--no-round8]` writes a pack's `default.zip` (the blocks drawn by
   `make_terrain.py`; includes `touch.png`, the phone's walking pad). **Every colour and sprite of a pack is in
   `make_pack.py`'s `THEMES` table** (since round 8; Winter is Storybook with changes, `WINTER_CHANGES`), so a theme name
   changes the blocks too. `make_terrain.py` holds only the drawing (`python3 make_terrain.py OUT_DIR [theme]` writes just
   `terrain.png`). Round 8's own textures sit after ClassiCube's blocks: slot 96 the light block (Storybook a torch,
   Winter a lantern), 97 the portal pane's face, 98 its edge. `--no-round8` leaves those three out: Storybook then gives
   version 5's `default.zip` byte for byte (the zip keeps the published files' dates; other packs use one fixed date).
+- **The Mandala pack** (Mandala Blocks, stage 2; working name; chosen after look round 1, Dec 8): `MANDALA_SET` (one small
+  shared set of colours, so any block sits well beside any other) and `MANDALA_CHANGES` (Storybook with changes, as Winter):
+  quiet painted ground, calm and low in contrast; the built blocks as cut paving and tilework (stone brick in slabs, sandstone's
+  top in slabs and its side in soft bands, ceramic a jade diamond lattice, pillar fluted); water calm blue-teal with ripples
+  turned every which way (it is Rivers' Waterfall too: block 80 uses slot 14); the torch a brass garden lamp, the pane pearl
+  white with a gold edge; menus, the Builder and weather as Storybook's. `make_terrain.py`'s switches for it (`calm`,
+  `grass_blades`, `dirt_specks`, `leaf_holes`, `crack`, `water_style`, `wool_style`, `built`) each default to the drawing as
+  before, so Storybook and Winter come out byte for byte the same. Stage 3 puts it in the Mandala Blocks tile.
 - `look\`: round 8's look-round tools (run in a Claude chat's sandbox): `r8_world.py` (a Soria Moria copy with the new
   blocks as block definitions, a test scene and the spawn moved), `r8_shots.py` (screenshots of test tiles in Fancy
   lighting), `r8_sheet.py` (the every-block sheet, Storybook beside Winter), `r8_scenes_sheet.py` (the scenes sheet).
+  Mandala Blocks' stage 2 tools: `mb_palette_sheet.py` (the blocks each palette uses, Storybook beside Mandala),
+  `mb_shots.py` and `mb_view_world.mjs` (rolled worlds in the version 7 tile in a chosen pack; views from the air, `spawn`,
+  `foot`, `shore`, `fall`, and `at` a given column), `mb_scenes_sheet.py` (two packs side by side at real size).
 - `python3 portal_worlds.py OUT_DIR` (round 9) writes the shared portal test worlds and `expected.json` (the gateways each must
   show, in order, and where a traveller arrives through each): the tile (`check_round9.py`) and Raku are checked against the same
   file. Its docstring holds the rules (which blocks are panes, which panes join, the order, the arrival).

@@ -10,6 +10,11 @@ Slots 0 to 86 are ClassiCube's own blocks. Round 8 adds a row of our own, after 
   97  the portal pane's face
   98  the portal pane's edge (its narrow sides, top and bottom)
 
+Mandala Blocks (stage 2) adds style switches a theme can set; each defaults to the drawing as before, so Storybook and
+Winter come out byte for byte the same: 'calm' (smoother, softer noise), 'grass_blades', 'dirt_specks', 'leaf_holes',
+'crack' (how dark stone's cracks are), 'water_style': 'calm' (soft ripples with no direction), 'wool_style': 'glaze',
+and 'built': 'paving' (the built blocks as cut paving and tilework: stone brick, sandstone, ceramic, pillar).
+
 Usage: python3 make_terrain.py OUT_DIR [theme] [--no-round8]   (writes OUT_DIR/terrain.png; default theme storybook)
 Or from Python: make_terrain.build(THEMES[name]['blocks']) gives the atlas as an array.
 """
@@ -47,6 +52,8 @@ def value_noise(seed, cell=4, size=T):
     return a * (1 - fy) + b * fy
 
 def mix_noise(seed, w=(0.55, 0.3, 0.15)):
+    if P is not None and P.get('calm'):          # Mandala: smoother and softer, hardly any single-pixel speckle
+        w = (0.6, 0.34, 0.06)
     v = w[0] * value_noise(seed, 8) + w[1] * value_noise(seed + 1, 4) + w[2] * rng(seed + 2).random((T, T))
     return (v - v.min()) / max(1e-6, v.max() - v.min())
 
@@ -123,14 +130,14 @@ def grass_top(seed=1):
     v = mix_noise(seed)
     img = ramp(v, P['grass'])
     r = rng(seed + 9)
-    for _ in range(10):   # a few lighter blades (Winter: grass peeking through the snow)
+    for _ in range(P.get('grass_blades', 10)):   # a few lighter blades (Winter: grass peeking through the snow)
         x, y = r.integers(0, T, 2); img[y, x, :3] = hexc(P['grass_blade'])[:3]
     return img
 
 def dirt(seed=2):
     img = ramp(mix_noise(seed), P['dirt'])
     r = rng(seed + 5)
-    for _ in range(9):
+    for _ in range(P.get('dirt_specks', 9)):
         x, y = r.integers(0, T, 2)
         img[y, x, :3] = hexc(P['dirt_dark'])[:3] if r.random() < .6 else hexc(P['dirt_light'])[:3]
     return img
@@ -149,7 +156,7 @@ def grass_side(seed=3):
 def stone(seed=4):
     img = ramp(mix_noise(seed), P['stone'])
     owner, edge = voronoi(seed + 3, 6)
-    img[edge < 0.55, :3] *= 0.82   # faint cracks between rock bodies
+    img[edge < 0.55, :3] *= P.get('crack', 0.82)   # faint cracks between rock bodies
     return img
 
 def cobble(seed=5, moss=False):
@@ -212,7 +219,7 @@ def log_top(seed=10):
 def leaves(seed=11):
     img = ramp(mix_noise(seed, (0.3, 0.3, 0.4)), P['leaves'])
     r = rng(seed + 3)
-    holes = r.random((T, T)) < 0.16
+    holes = r.random((T, T)) < P.get('leaf_holes', 0.16)
     img[holes, 3] = 0
     if P.get('leaf_snow'):            # Winter: snow caught here and there on the leaves
         s = (rng(seed + 60).random((T, T)) < P.get('leaf_snow_share', 0.13)) & ~holes
@@ -244,6 +251,8 @@ def planks(seed=12):
     return img
 
 def water(seed=13):
+    if P.get('water_style') == 'calm':
+        return calm_water(seed)
     v = mix_noise(seed)
     return ramp(v, P['water']) * np.array([1, 1, 1, P.get('water_alpha', 0.75)])
 
@@ -456,6 +465,8 @@ def glass():
     return img
 
 def wool(color, seed):
+    if P.get('wool_style') == 'glaze':
+        return glazed(color, seed)
     c = hexc(color)
     v = mix_noise(seed, (0.2, 0.3, 0.5))
     img = np.zeros((T, T, 4)); img[:] = c
@@ -472,6 +483,97 @@ def candy_wool(colors, seed):
     band = ((xs + ys) // 4) % 2 == 1
     other = wool(colors[1], seed + 1)
     img[band] = other[band]
+    return img
+
+
+# ---------- Mandala Blocks (stage 2): calm water, glazed colours, paving and tilework ----------
+def calm_water(seed=13):
+    """Still water and a waterfall's face alike: soft, low-contrast patches and a few short ripple marks turned every
+    which way (round, not in rows), so the same picture reads as a lake from above and as falling water on a fall."""
+    v = value_noise(seed, 8) * 0.6 + value_noise(seed + 1, 4) * 0.4
+    img = ramp((v - v.min()) / max(1e-6, v.max() - v.min()), P['water'])
+    r = rng(seed + 7)
+    marks = [[(0, 0), (1, 0), (2, 1)], [(0, 1), (1, 0), (2, 0)], [(0, 0), (1, 1), (1, 2)], [(1, 0), (0, 1), (0, 2)]]
+    for i in range(P.get('water_ripples', 7)):
+        m = marks[i % len(marks)]
+        x0, y0 = int(r.integers(0, T)), int(r.integers(0, T))
+        for dx, dy in m:
+            img[(y0 + dy) % T, (x0 + dx) % T, :3] = hexc(P['water_ripple'])[:3]
+    img[..., 3] = P.get('water_alpha_calm', 200)
+    return img
+
+def glazed(color, seed):
+    """Mandala's colour blocks: a smooth dyed or glazed surface, a gentle wash of tone and the faintest weave."""
+    c = hexc(color)
+    v = value_noise(seed, 8) * 0.7 + value_noise(seed + 1, 4) * 0.3
+    img = np.zeros((T, T, 4)); img[:] = c
+    img[..., :3] *= (0.95 + 0.08 * v)[..., None]
+    ys, xs = np.mgrid[0:T, 0:T]
+    img[((xs + ys) % 4 == 0) & ((xs - ys) % 8 == 0), :3] *= 0.96
+    return img
+
+def slabs(seed, colors, joint, size=8, offset=False, h=None, bevel_px=True):
+    """Cut paving: slabs of size x h with a thin joint, each a slightly different tone, softly lit at the top left.
+    offset staggers alternate courses (ashlar on a wall)."""
+    h = h or size
+    v = mix_noise(seed, (0.6, 0.3, 0.1))
+    img = ramp(v * 0.5 + 0.25, colors)
+    r = rng(seed + 3)
+    for row in range(T // h):
+        off = (size // 2) * (row % 2) if offset else 0
+        for col in range(-1, T // size + 1):
+            t = r.uniform(0.95, 1.05)
+            x0, y0 = col * size + off, row * h
+            for y in range(y0, y0 + h):
+                for x in range(x0, x0 + size):
+                    if 0 <= x < T:
+                        img[y, x, :3] *= t
+                        if bevel_px and (y == y0 or x == x0): img[y, x, :3] *= 1.05
+            for y in range(y0, y0 + h):
+                if 0 <= x0 + size - 1 < T: img[y, x0 + size - 1, :3] = hexc(joint)[:3]
+            img[y0 + h - 1, max(0, x0):max(0, min(T, x0 + size)), :3] = hexc(joint)[:3]
+    return img
+
+def tile_lattice(seed=24):
+    """Ceramic as tilework: a glazed ground crossed by a lattice of diamonds that runs on from block to block, a small
+    four-petal mark where the lines meet and a dot in each diamond's heart."""
+    ground, line, dot = P['ceramic_tile']
+    img = glazed(ground, seed)
+    ys, xs = np.mgrid[0:T, 0:T]
+    d = np.abs(xs - 7.5) + np.abs(ys - 7.5)
+    img[(d > 7.0) & (d <= 8.0)] = hexc(line)
+    img[(d > 8.0) & (d <= 8.6)] = hexc(line) * np.array([0.9, 0.9, 0.9, 1])
+    pix(img, [(7, 7), (8, 7), (7, 8), (8, 8)], dot)
+    for (cx, cy) in ((0, 0), (15, 0), (0, 15), (15, 15)):
+        pix(img, [(cx, cy)], dot)
+    pix(img, [(7, 0), (8, 0), (7, 15), (8, 15), (0, 7), (0, 8), (15, 7), (15, 8)], dot)
+    return img
+
+def paving_sandstone(kind, seed):
+    cols, joint = P['sandstone_cut'], P['sandstone_joint']
+    if kind == 'top':
+        return slabs(seed, cols, joint, size=8)
+    if kind == 'side':                              # soft layered bands: a canyon's rock and a dressed wall alike
+        img = ramp(mix_noise(seed) * 0.4 + 0.3, cols)
+        for band, f in enumerate((1.03, 0.97, 1.01, 0.95)):
+            img[band * 4:band * 4 + 4, :, :3] *= f
+            img[band * 4 + 3, :, :3] *= 0.96
+        img[7, 5, :3] *= 0.93; img[15, 12, :3] *= 0.93    # a faint joint now and then
+        return img
+    img = ramp(mix_noise(seed) * 0.4 + 0.3, cols); return img
+
+def paving_pillar(kind, seed):
+    img = ramp(mix_noise(seed, (0.5, 0.3, 0.2)) * 0.5 + 0.3, P['pillar'])
+    if kind == 'side':
+        for x in (2, 6, 10, 14):                    # soft flutes
+            img[1:15, x, :3] *= 0.9; img[1:15, x + 1 if x < 15 else x, :3] *= 1.03
+        img[0, :, :3] *= 0.86; img[15, :, :3] *= 0.86; img[1, :, :3] *= 1.04
+    else:
+        img = bevel(img, 1.04, 0.86, 1)
+        ys, xs = np.mgrid[0:T, 0:T]
+        d = np.maximum(np.abs(xs - 7.5), np.abs(ys - 7.5))
+        img[(d > 4.5) & (d < 5.6), :3] *= 0.9      # a ring
+        pix(img, [(7, 7), (8, 8), (7, 8), (8, 7)], P['pillar_mark'])
     return img
 
 
@@ -514,14 +616,21 @@ def build(blocks, round8=True):
     put(20, log_side()); put(21, log_top()); put(22, leaves())
     put(23, metal(P['iron'], 30, 'top')); put(39, metal(P['iron'], 31, 'side')); put(55, metal(P['iron'], 32, 'bottom'))
     put(24, metal(P['gold'], 33, 'top')); put(40, metal(P['gold'], 34, 'side')); put(56, metal(P['gold'], 35, 'bottom'))
-    put(25, sandstone(36, 'top')); put(41, sandstone(37, 'side')); put(57, sandstone(38, 'bottom'))
-    put(26, pillar(39, 'top')); put(42, pillar(40, 'side')); put(58, pillar(41, 'bottom'))
+    if P.get('built') == 'paving':                 # Mandala: the built blocks as cut paving and tilework
+        put(25, paving_sandstone('top', 36)); put(41, paving_sandstone('side', 37)); put(57, paving_sandstone('bottom', 38))
+        put(26, paving_pillar('top', 39)); put(42, paving_pillar('side', 40)); put(58, paving_pillar('bottom', 41))
+    else:
+        put(25, sandstone(36, 'top')); put(41, sandstone(37, 'side')); put(57, sandstone(38, 'bottom'))
+        put(26, pillar(39, 'top')); put(42, pillar(40, 'side')); put(58, pillar(41, 'bottom'))
     put(28, sprite('red_mushroom')); put(29, sprite('brown_mushroom')); put(30, lava())
     put(32, ore(42, P['ore_gold'])); put(33, ore(43, P['ore_iron']))
     put(34, ore(44, P['ore_coal'])); put(35, bookshelf()); put(36, cobble(45, moss=True))
     put(37, obsidian()); put(38, sprite('fire'))
     put(48, sponge()); put(49, glass()); put(50, snow()); put(51, ice())
-    put(52, stone_brick()); put(53, crate()); put(54, ceramic())
+    if P.get('built') == 'paving':
+        put(52, slabs(22, P['stone_brick_cut'], P['stone_brick_mortar'], size=8)); put(53, crate()); put(54, tile_lattice())
+    else:
+        put(52, stone_brick()); put(53, crate()); put(54, ceramic())
     candy = P.get('candy_wool', {})
     for n, c in P['wools'].items():
         put(n, candy_wool(candy[n], 100 + n) if n in candy else wool(c, 100 + n))

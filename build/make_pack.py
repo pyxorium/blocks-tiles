@@ -2,7 +2,7 @@
 Draws the blocks (make_terrain.py), the menus, crosshair, player skin, rain, snow and clouds, and zips them.
 Every colour and sprite of a pack lives in THEMES, so a new pack is a new entry (Winter is Storybook with changes).
 Usage: python3 make_pack.py OUT_DIR [theme] [--no-round8]
-  theme: storybook (the default) or winter
+  theme: storybook (the default), winter or mandala (Mandala Blocks' pack, stage 2)
   --no-round8: leave out round 8's new textures (slots 96 to 98); Storybook then gives version 5's pack byte for byte
 """
 import sys, os, copy, zipfile
@@ -171,6 +171,90 @@ WINTER_CHANGES = {
     },
 }
 
+# ======================================================================================
+# Mandala (Mandala Blocks, stage 2; working name). Owner, Dec 8: quiet painted, with a touch of
+# tilework on the built blocks only. Every colour comes from one small shared set (MANDALA_SET),
+# so any block sits well beside any other; calm and low in contrast, few specks; water redrawn
+# (calm, ripples with no direction: it is the Waterfall's face too, block 80 uses slot 14).
+# ======================================================================================
+MANDALA_SET = {
+    # earth and stone: warm, close in tone
+    'sand1': '#e4d0a4', 'sand2': '#e9d6ac', 'sand3': '#edddb5', 'sand4': '#f1e3bf',
+    'sst1': '#d2b583', 'sst2': '#d9bd8b', 'sst3': '#dfc494', 'sst4': '#e5cb9d', 'sst_joint': '#c2a575',
+    'stone1': '#8e8981', 'stone2': '#979289', 'stone3': '#a09b92', 'stone4': '#a9a49b', 'mortar': '#77726b',
+    'cut1': '#a8a39a', 'cut2': '#b0aba2', 'cut3': '#b8b3aa', 'cut_joint': '#86817a',
+    'dirt1': '#7c5c42', 'dirt2': '#856448', 'dirt3': '#8d6c4f', 'dirt4': '#957457',
+    # plants: sage and jade
+    'grass1': '#6f9752', 'grass2': '#779f58', 'grass3': '#7fa65f', 'grass4': '#87ad66', 'blade': '#9cbe78',
+    'leaf1': '#4c7a45', 'leaf2': '#55854b', 'leaf3': '#5e8f52', 'leaf4': '#689959',
+    'moss1': '#5f8550', 'moss2': '#6a8f58', 'moss3': '#759a61',
+    'bark1': '#6a5440', 'bark2': '#735c46', 'bark3': '#7c654d', 'bark4': '#856e55',
+    'wood1': '#b08a5c', 'wood2': '#b79163', 'wood3': '#be986a', 'wood4': '#c49f72', 'wood5': '#caa679',
+    # water: a clear, calm blue-teal
+    'water1': '#4a93b3', 'water2': '#5099b8', 'water3': '#579fbc', 'water4': '#5ea5c0', 'ripple': '#8cc3d6',
+    # the dyed and glazed colours (wool slots)
+    'terracotta': '#c0674c', 'apricot': '#d98e58', 'ochre': '#ddb95e', 'olive': '#a6b86a', 'sage': '#6e9c62',
+    'jade': '#4f9a86', 'aqua': '#77bbb2', 'sky': '#62a3c2', 'blue': '#5a82b8', 'indigo': '#5d649f',
+    'plum': '#7f679f', 'rose': '#a8648e', 'pink': '#d98fa6', 'charcoal': '#45434a', 'pebble': '#8e8c8f',
+    'cream': '#efe9dc', 'blush': '#eec6c4', 'forest': '#456f4e', 'umber': '#7c5c42', 'deep': '#3e5680',
+    'turquoise': '#55ad9f',
+    # metals and light stone
+    'brass1': '#bf9a4e', 'brass2': '#caa65a', 'brass3': '#d5b268', 'brass4': '#dfbf78',
+    'iron1': '#b9b7b2', 'iron2': '#c4c2bd', 'iron3': '#cfcdc8', 'iron4': '#d9d7d2',
+    'pil1': '#e3dccd', 'pil2': '#e8e2d4', 'pil3': '#ede8dc', 'pil4': '#f2eee4',
+    'brick1': '#b86a4e', 'brick2': '#bf7254', 'brick3': '#c57a5b', 'brick4': '#b06348', 'brick_mortar': '#e6dac4',
+}
+_M = MANDALA_SET
+MANDALA_CHANGES = {
+    'calm': True, 'grass_blades': 3, 'dirt_specks': 3, 'leaf_holes': 0.10, 'crack': 0.93,
+    'water_style': 'calm', 'wool_style': 'glaze', 'built': 'paving',
+    'grass': [_M['grass1'], _M['grass2'], _M['grass3'], _M['grass4']], 'grass_blade': _M['blade'],
+    'dirt': [_M['dirt1'], _M['dirt2'], _M['dirt3'], _M['dirt4']], 'dirt_dark': '#6e5039', 'dirt_light': '#a07f62',
+    'stone': [_M['stone1'], _M['stone2'], _M['stone3'], _M['stone4']], 'cobble_mortar': _M['mortar'],
+    'moss': [_M['moss1'], _M['moss2'], _M['moss3']],
+    'sand': [_M['sand1'], _M['sand2'], _M['sand3'], _M['sand4']],
+    'gravel': ['#9a948b', '#a39d94', '#aca69d', '#918b83', '#b2aba1', '#9c958b'],
+    'wood': [_M['wood1'], _M['wood2'], _M['wood3'], _M['wood4'], _M['wood5']], 'wood_seam': '#8a6a45', 'wood_joint': '#9a7850',
+    'bark': [_M['bark1'], _M['bark2'], _M['bark3'], _M['bark4']],
+    'log_ring_light': _M['wood4'], 'log_ring_dark': _M['wood2'], 'log_heart': _M['wood1'],
+    'leaves': [_M['leaf1'], _M['leaf2'], _M['leaf3'], _M['leaf4']],
+    'water': [_M['water1'], _M['water2'], _M['water3'], _M['water4']], 'water_ripple': _M['ripple'],
+    'water_ripples': 7, 'water_alpha_calm': 205,
+    'snow': ['#eef1f2', '#f2f4f5', '#f6f8f8', '#fafbfb'],
+    'ice': ['#a9d2e0', '#b3d8e4', '#bddee8', '#c7e4ec'],
+    'bricks': (_M['brick1'], _M['brick2'], _M['brick3'], _M['brick4']), 'bricks_mortar': _M['brick_mortar'],
+    'stone_brick_cut': [_M['cut1'], _M['cut2'], _M['cut3']], 'stone_brick_mortar': _M['cut_joint'],
+    'sandstone_cut': [_M['sst1'], _M['sst2'], _M['sst3'], _M['sst4']], 'sandstone_joint': _M['sst_joint'],
+    'iron': [_M['iron1'], _M['iron2'], _M['iron3'], _M['iron4']],
+    'gold': [_M['brass1'], _M['brass2'], _M['brass3'], _M['brass4']],
+    'pillar': [_M['pil1'], _M['pil2'], _M['pil3'], _M['pil4']], 'pillar_mark': _M['brass2'],
+    'ceramic_tile': (_M['cream'], _M['jade'], _M['terracotta']),
+    'wools': {64: _M['terracotta'], 65: _M['apricot'], 66: _M['ochre'], 67: _M['olive'], 68: _M['sage'],
+              69: _M['jade'], 70: _M['aqua'], 71: _M['sky'], 72: _M['blue'], 73: _M['indigo'], 74: _M['plum'],
+              75: _M['rose'], 76: _M['pink'], 77: _M['charcoal'], 78: _M['pebble'], 79: _M['cream'],
+              80: _M['blush'], 81: _M['forest'], 82: _M['umber'], 83: _M['deep'], 84: _M['turquoise']},
+    # the portal pane: pearl white with a faint gold edge
+    'pane': ['#bdb8cc', '#cfcadb', '#e0dce8', '#eeebf2', '#ecd9a6'], 'pane_alpha': 115,
+    'pane_sparkle': '#fff6dc', 'pane_sparkles': 5,
+    'pane_edge': ['#b8975a', '#c9a865', '#d8b874', '#e4c789'],
+    'sprites': {
+        # the same shapes as Storybook's flowers, in softer colours
+        'rose': S(STORYBOOK_BLOCKS['sprites']['rose']['rows'],
+                  {'r': '#a8505a', 'R': '#cf6f74', 'g': '#4e7a42', 'l': '#6a9a58'}),
+        'dandelion': S(STORYBOOK_BLOCKS['sprites']['dandelion']['rows'],
+                       {'y': '#d9b24e', 'Y': '#ecca6a', 'o': '#bf8c3a', 'g': '#4e7a42', 'l': '#6a9a58'}),
+        'sapling': S(STORYBOOK_BLOCKS['sprites']['sapling']['rows'], {'l': '#4c7a45', 'L': '#6a9a58', 'b': '#7c654d'}),
+        # the light block. Mandala: a brass garden lamp on a slender post
+        'light': S([
+            '................', '.......kk.......', '.....kKKKKk.....', '....kKKKKKKk....', '.....bWWWWb.....',
+            '.....bWFFWb.....', '.....bWFFWb.....', '.....bGWWGb.....', '.....bbbbbb.....', '.......bB.......',
+            '.......bB.......', '.......bB.......', '.......bB.......', '.......bB.......', '......bbBB......',
+            '.....bbbBBB.....'], {'k': '#6b5232', 'K': '#b8914a', 'b': '#8a6a3c', 'B': '#5e4728',
+                                  'W': '#fbd98a', 'F': '#fff3cf', 'G': '#f0b85a'}),
+    },
+}
+
+
 
 def _merge(base, changes):
     out = copy.deepcopy(base)
@@ -212,6 +296,11 @@ THEMES['winter'] = dict(THEMES['storybook'], **{
     # the Builder in a red knitted hat with a white cuff (the rest as Storybook)
     'hat': '#b8323a', 'hat_band': '#f1ede4',
     'blocks': _merge(STORYBOOK_BLOCKS, WINTER_CHANGES),
+    'zip_dates': {},
+})
+THEMES['mandala'] = dict(THEMES['storybook'], **{
+    # menus, the Builder, weather and sky as Storybook's for now (look round 1 changes only the blocks)
+    'blocks': _merge(STORYBOOK_BLOCKS, MANDALA_CHANGES),
     'zip_dates': {},
 })
 ZIP_DATE = (2026, 12, 7, 0, 0, 0)   # any pack without its own dates: one fixed date, so it rebuilds byte for byte
