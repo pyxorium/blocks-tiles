@@ -1,6 +1,6 @@
 # Mandala Blocks: the world generator (stage 1)
 
-Mandala Blocks is a second blocks tile, still being built ("Mandala Blocks" is a working name). Its worlds are rolled from a recipe and are symmetric around a centre. This folder holds the generator, and for now it runs outside the game: stage 3 puts it in the tile's page, beside `tile-host.js`.
+Mandala Blocks is a second blocks tile, still being built ("Mandala Blocks" is a working name). Its worlds are rolled from a recipe and are symmetric around a centre. This folder holds the generator. Since stage 3 the tile's page ships it (as `mandala-gen.js`, made by `build/make_tile.py`), rolls the starting world with it and rolls every world on the "New world" screen.
 
 A recipe is a family, a number of points, a palette and a seed:
 
@@ -33,6 +33,8 @@ const r = roll({ seed: 4417, choices: { family: 'garden', points: 8, palette: 'j
   - it uses its own small gzip, so the file doesn't depend on the platform's compressor
   - nothing uses `Math.sin`, `Math.cos`, `Math.random` or the clock
 - **Symmetry:** each column is folded back into one wedge and drawn from where it lands there, so every arm is the same. With 4 and 8 points, a quarter turn and both mirrors are exact on the grid. With 6 and 12 points, both mirrors are exact, and the turn from arm to arm is as close as the square grid allows (small stair-steps on some edges). Rivers is the exception: its symmetry is in its plan, not its blocks.
+
+- **Where "Walk in" puts the player** (stage 3): `arrival(rolled)` takes `roll()`'s result and gives `{ x, y, z, yaw, pitch }`. For Rivers that is dry ground just inside the ring path, on the arm nearest the south, facing the centre, so the valley, its river and the mountain's falls lie ahead. Every other family uses the world's own spawn. It isn't part of the world (no world's bytes change), so it can change without a new version.
 
 ## Files
 

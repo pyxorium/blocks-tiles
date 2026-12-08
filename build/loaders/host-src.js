@@ -1,7 +1,7 @@
 // A test host for one tile, through a real tile loader (bundled per chain). ?chain=a|b&load=…&w=&h=[&worlds=1]
 // worlds=1 (round 7, stage 3): answers the tile's hello as Raku will, { kind: 'welcome', v: 1, host: 'test', worlds: true },
 // and keeps what each world-saved carries in window.savedMeta (the name, the file's size and first bytes, the world's
-// size, the poster's type, size and first bytes).
+// size, the poster's type, size and first bytes, and (Mandala Blocks) the world's recipe).
 import { TileMothership } from '@dasl/tile-loader';
 import { MemoryTileLoader } from '@dasl/tile-loader/memory';
 const q = new URLSearchParams(location.search);
@@ -20,7 +20,7 @@ window.addEventListener('message', (ev) => {
   if (m.kind === 'hello' && frame) frame.contentWindow.postMessage({ action: DOWN, payload: { kind: 'welcome', v: 1, host: 'test', worlds: true } }, '*');
   if (m.kind === 'world-saved') {
     const p = m.poster;
-    window.savedMeta[m.name] = { len: m.bytes ? m.bytes.byteLength : 0, head: head(m.bytes), size: m.size || null,
+    window.savedMeta[m.name] = { len: m.bytes ? m.bytes.byteLength : 0, head: head(m.bytes), size: m.size || null, recipe: m.recipe || null,
       poster: p ? { type: p.type, width: p.width, height: p.height, len: p.bytes ? p.bytes.byteLength : 0, head: head(p.bytes) } : null };
   }
 });

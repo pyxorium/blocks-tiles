@@ -8,7 +8,7 @@ Block-building web tiles built on [ClassiCube](https://github.com/ClassiCube/Cla
 - Plays on [Raku](https://raku.lexicographer.space/), [mu.social](https://mu.social/) and [appmosphe.re](https://appmosphe.re/)
 - Written up on [thunderbird.cafe](https://thunderbird.cafe/)
 
-A second tile, **Mandala Blocks** (a working name), will join this repo. Its worlds are rolled from a recipe and are symmetric around a centre. Both tiles will build from the same patch, using different build flags.
+A second tile, **Mandala Blocks** (a working name), is being built here (not published yet). Its worlds are rolled from a recipe and are symmetric around a centre, seen from above before you walk in. Both tiles build from the same patch: Mandala Blocks with one more build flag, `CC_TILE_ROLL`.
 
 ## What's here
 
@@ -18,7 +18,8 @@ A second tile, **Mandala Blocks** (a working name), will join this repo. Its wor
 | `build/` | Everything the tiles are made from: our patch to ClassiCube, the Python scripts that draw the packs, build the world and make the music and sounds, the page's source, the card pictures, and the checks. **`build/README.md` is the full guide.** |
 | `lexicons/` | `cafe.thunderbird.blocks.world`, published from thunderbird.cafe. |
 | `scripts/`, `test/` | The lexicon publish script and its tests. |
-| `mandala/` | Mandala Blocks' world generator (stage 1, outside the game): `mandala/README.md`. |
+| `tiles/mandala/` | Mandala Blocks as built at stage 3 (not published yet): the page with its generator, the game built with `CC_TILE_ROLL`, the Mandala, Storybook and Winter packs, the music and sounds, `manifest.json`. |
+| `mandala/` | Mandala Blocks' world generator (the page ships it as `mandala-gen.js`): `mandala/README.md`. |
 | `published.json` | What has been published (the lexicon's record and CID). |
 
 ## ClassiCube

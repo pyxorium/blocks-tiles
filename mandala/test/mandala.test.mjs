@@ -274,3 +274,26 @@ test('Rivers: each river goes its own way: lengths, end lakes and basins vary, a
   assert.ok(worldsWithBasins > all / 2, `basins in ${worldsWithBasins} of ${all} worlds`);
   assert.ok(worldsVaried > all * 0.9, `lengths and lakes vary in ${worldsVaried} of ${all} worlds`);
 });
+
+// ---- where "Walk in" puts the player (stage 3, S3-4): beside the world, never part of it ----
+test('arrival: spot B in the starting world, dry ground in every Rivers world, the spawn for the other families', async () => {
+  const { arrival } = await import('../mandala.js');
+  const start = roll({ seed: 4422, choices: { family: 'rivers', points: 8, palette: 'desert' } });
+  assert.deepEqual(arrival(start), { x: 127.5, y: 33, z: 225.5, yaw: 0, pitch: -8 });   // mandala-s3-arrival-r1.png, B
+  const fall = new Set([8, 9, 60, 80, 17, 18]);
+  for (const n of [4, 6, 8]) for (const palette of ['desert', 'jade', 'snow', 'sunset']) for (const seed of [4417, 901, 4422]) {
+    const r = roll({ seed, choices: { family: 'rivers', points: n, palette } });
+    const a = arrival(r), x = Math.floor(a.x), z = Math.floor(a.z);
+    const below = at(r.blocks, x, a.y - 1, z), feet = at(r.blocks, x, a.y, z), head = at(r.blocks, x, a.y + 1, z);
+    assert.ok(!fall.has(below) && below !== 0 && below !== 53, `${n} ${palette} ${seed}: stands on ${below}`);
+    assert.ok((feet === 0 || feet === 53) && head === 0, `${n} ${palette} ${seed}: room to stand`);
+    const r2 = Math.hypot(a.x - 128, a.z - 128);
+    assert.ok(r2 > 70 && r2 < 118, `${n} ${palette} ${seed}: inside the ring (${r2.toFixed(0)})`);
+    // facing the centre: the yaw points from the spot toward the middle (ClassiCube: 0 north, 90 east)
+    const want = (Math.atan2(128 - a.x, a.z - 128) * 180 / Math.PI + 360) % 360;
+    const off = Math.abs(((a.yaw - want) + 540) % 360 - 180);
+    assert.ok(off < 3, `${n} ${palette} ${seed}: yaw ${a.yaw}, the centre at ${want.toFixed(1)}`);
+  }
+  const g = roll({ seed: 4417, choices: { family: 'garden', points: 8, palette: 'jade' } });
+  assert.deepEqual(arrival(g), { x: g.spawn.x + 0.5, y: g.spawn.y, z: g.spawn.z + 0.5, yaw: 0, pitch: 0 });
+});

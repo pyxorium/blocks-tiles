@@ -1,0 +1,32 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mandala Blocks: phone check</title>
+<style>body{font:16px/1.45 system-ui,sans-serif;margin:16px;background:#1b2433;color:#e8ecf2}h1{font-size:19px}
+#sum{font-size:20px;font-weight:600;margin:12px 0}.ok{color:#9fe0a8}.bad{color:#ff9a8a}td{padding:2px 8px 2px 0;font-size:13px}</style></head>
+<body><h1>Mandala Blocks: phone check (stage 3)</h1>
+<p>Rolls the 37 recorded worlds with the tile's own generator (tiles/mandala/mandala-gen.js), checks each
+file is the same as in Node (its length and a checksum), and times each roll. Nothing is sent anywhere.</p>
+<div id="sum">Rolling…</div><table id="t"></table>
+<script src="../tiles/mandala/mandala-gen.js"></script>
+<script>
+// Made by Mandala Blocks' stage 3 chat from mandala/mandala.js in Node: [length, FNV-1a 32-bit checksum] of each .cw
+var WANT = {"terraces-4-desert-4417":[41943,3620538427],"terraces-4-jade-901":[44340,109244285],"terraces-6-snow-4417":[46769,1764385456],"terraces-6-sunset-901":[40257,2533224404],"terraces-8-desert-4417":[44056,4103374101],"terraces-8-jade-901":[51511,3933039249],"garden-6-snow-4417":[40503,4160151745],"garden-6-sunset-901":[34867,793037191],"garden-8-desert-4417":[39686,505021894],"garden-8-jade-901":[37655,3417462645],"garden-12-snow-4417":[46252,292078918],"garden-12-sunset-901":[42952,2620951576],"amphitheatre-6-desert-4417":[38424,2690009689],"amphitheatre-6-jade-901":[40791,3731709943],"amphitheatre-8-snow-4417":[44469,1504341276],"amphitheatre-8-sunset-901":[40665,216973815],"amphitheatre-12-desert-4417":[41927,2553777901],"amphitheatre-12-jade-901":[39574,1777394135],"starfort-4-snow-4417":[44378,792644904],"starfort-4-sunset-901":[43263,617852245],"starfort-6-desert-4417":[48048,291694544],"starfort-6-jade-901":[43523,4185308845],"starfort-8-snow-4417":[55551,484834289],"starfort-8-sunset-901":[48631,2384079286],"lotus-6-desert-4417":[44512,4281757382],"lotus-6-jade-901":[47228,4146831672],"lotus-8-snow-4417":[49131,3607072182],"lotus-8-sunset-901":[48421,613961885],"lotus-12-desert-4417":[50092,3547280354],"lotus-12-jade-901":[51383,3109334673],"rivers-4-snow-4417":[106508,4038299094],"rivers-4-sunset-901":[96594,235984477],"rivers-6-desert-4417":[88911,1062384334],"rivers-6-jade-901":[98962,2478440287],"rivers-8-snow-4417":[118316,2390863154],"rivers-8-sunset-901":[94364,3460809463],"rivers-8-desert-4422":[94474,3884006145]};
+function fnv(b) { var h = 0x811c9dc5; for (var i = 0; i < b.length; i++) { h ^= b[i]; h = Math.imul(h, 0x01000193) >>> 0; } return h >>> 0; }
+var keys = Object.keys(WANT), i = 0, same = 0, times = [], t = document.getElementById('t');
+function next() {
+  if (i >= keys.length) {
+    var s = document.getElementById('sum'), sorted = times.slice().sort(function (a, b) { return a - b; });
+    s.className = same === keys.length ? 'ok' : 'bad';
+    s.textContent = same + ' of ' + keys.length + ' the same as in Node. Roll times: middle ' + sorted[sorted.length >> 1] +
+      ' ms, slowest ' + sorted[sorted.length - 1] + ' ms; the starting world (4422) ' + times[keys.length - 1] + ' ms.';
+    return;
+  }
+  var k = keys[i++], p = k.split('-'), t0 = performance.now();
+  var r = MandalaGen.roll({ seed: +p[3], choices: { family: p[0], points: +p[1], palette: p[2] } });
+  var ms = Math.round(performance.now() - t0); times.push(ms);
+  var good = r.cw.length === WANT[k][0] && fnv(r.cw) === WANT[k][1]; if (good) same++;
+  var row = t.insertRow(); row.insertCell().textContent = k; row.insertCell().textContent = ms + ' ms';
+  var c = row.insertCell(); c.textContent = good ? 'same' : 'DIFFERENT'; c.className = good ? 'ok' : 'bad';
+  setTimeout(next, 20);
+}
+setTimeout(next, 300);
+</script></body></html>

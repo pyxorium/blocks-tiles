@@ -23,7 +23,7 @@ var ARRIVE = new URLSearchParams(location.search).get('arrive');
 window.portalLog = [];
 window.hostLog = [];
 window.savedWorlds = {};
-window.savedMeta = {};   // the size and poster sent with each saved world
+window.savedMeta = {};   // the size, poster, pack and recipe (Mandala Blocks) sent with each saved world
 var frame = document.getElementById('t');
 if (allow) frame.setAttribute('sandbox', allow);
 function send(kind, fields) {
@@ -52,7 +52,7 @@ window.addEventListener('message', function (ev) {
     if (mode === 'raku') w.host = 'raku';
     send('welcome', w);
   }
-  if (m.kind === 'world-saved') { savedWorlds[m.name] = m.bytes; savedMeta[m.name] = { size: m.size, poster: m.poster || null, pack: m.pack }; }
+  if (m.kind === 'world-saved') { savedWorlds[m.name] = m.bytes; savedMeta[m.name] = { size: m.size, poster: m.poster || null, pack: m.pack, recipe: m.recipe }; }
   if (m.kind === 'net-open') send('net-opened', { id: m.id });
   if (m.kind === 'net-send') setTimeout(function () { send('net-closed', { id: m.id }); }, 300);
 });

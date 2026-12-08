@@ -1,4 +1,4 @@
-# Thunderbird Blocks: how the tile is made
+# Thunderbird Blocks and Mandala Blocks: how the tiles are made
 
 Everything in `..\tiles\thunderbird\` (Thunderbird Blocks) is made from what is in this folder. Only a tile's folder in `..\tiles\` is published (appmosphe.re's
 Publish uploads every file in the folder it's given, so nothing from here goes in there).
@@ -12,11 +12,33 @@ Nothing here needs to run on Windows unless the tile is rebuilt.
 2. `git apply thunderbird-blocks-classicube.patch` (15 files; stages 1 to 5, the Dec 6 round (L1, L2, L4, L5), version 4 (C1, C2),
    round 7's music and sounds, round 7's worlds as records, round 8's packs and new blocks, and round 9's gateways)
 3. `sudo apt-get install -y emscripten` (after `sudo apt-get update` on a fresh machine)
-4. `make -f misc/makefiles/webtile.mk RELEASE=1` writes `ClassiCube.js` and `ClassiCube.wasm`
+4. `make -f misc/makefiles/webtile.mk RELEASE=1` writes `ClassiCube.js` and `ClassiCube.wasm` (Thunderbird Blocks)
+5. `make -f misc/makefiles/webtile-roll.mk RELEASE=1` writes `ClassiCube-roll.js` and `ClassiCube-roll.wasm` (Mandala Blocks:
+   the same flags plus `CC_TILE_ROLL`, in its own `build/webtile-roll` folder). Built without the flag, the game is
+   Thunderbird Blocks version 7 byte for byte (checked at stage 3).
 
 What the patch changes (every change is marked "Block sandbox tile" or "Thunderbird Blocks tile"):
 - `misc/makefiles/webtile.mk` (new): the tile's build (`-DCC_TILE_SYSFONT -DCC_TILE_ABOUT -DCC_TILE_INPUT -DCC_TILE_MUSIC -DCC_TILE_WORLDS
-  -DCC_TILE_BLOCKS -DCC_TILE_PACKS -DCC_TILE_PORTALS`, no `.html`).
+  -DCC_TILE_BLOCKS -DCC_TILE_PACKS -DCC_TILE_PORTALS`, no `.html`). `misc/makefiles/webtile-roll.mk` (new, Mandala Blocks): the
+  same with `-DCC_TILE_ROLL`.
+- Mandala Blocks, stage 3 (`CC_TILE_ROLL`; every change marked "Mandala Blocks tile"): **rolled worlds.** The page rolls them
+  (the generator) and hands them over as files; the game only shows them, so the C code knows nothing of mandalas.
+  `Tile_Web.c`: the **view from above** (a camera of its own, turning once in two minutes round the world's middle, 50 degrees
+  down, as far out as the whole world needs to fit the box; no player, hotbar, crosshair or held block; the clouds lifted and
+  the player's view distance at 1024 while it shows, both put back after); **keeping the world the player was in** when
+  "New world" opens (saved quietly as `tile-keep.cw`, outside `maps/`, so the page hears nothing; with where they stood and
+  whether it had unsaved changes), for Back; and the page's side, `Module.tileRoll` (text, count, cycle, roll, seed, walkIn,
+  back, enter, opened, busy, version). For the page: `Tile_RollStart()` (open on the start once the starting world has
+  opened), `Tile_RollShow(path)` (a rolled world behind the screens), `Tile_RollPlace(x, y, z, yaw, pitch)` (Walk in),
+  `Tile_RollBack()` (0 back in the kept world; 2 back to the start), `Tile_RollClose()` (a host's world arrives). For the
+  checks: `Tile_TestRoll(which)` and `Tile_TestRollEnter()`. `Menus.c`: the **start** (the recipe's line at the top,
+  "Walk in" and "New world..." low down; Escape does nothing) and the **"New world" screen** (one cycling button per choice:
+  a click or Right is next, a right click or Left is back; the Seed line, which becomes a typed box in place: Enter rolls the
+  number, Escape leaves it; Roll and Walk in; Back, also Escape; a lighter shade than the other menus, so each roll shows);
+  **"New world..."** under the pause menu's six (they move a row up; in one column, seven); the About screen's placeholder
+  title and lines; `Tile_SaveWorldTo(path)`. `Game.c`: `Tile_RollInit()`. Screens are swapped with the new one opened before
+  the old one closes, so the mouse is never left without a screen holding it (found at stage 3: otherwise the game could
+  ask for pointer lock in between and the next clicks go astray).
 - `src/webclient/interop_web.js`: downloads, connections and saved worlds go through the page; the page can hand
   over the texture pack (`Module.tilePack`) and set the starting world before the game starts (`Module.tileBeforeStart`);
   the footsteps and block sounds come from the page (`Module.tileSounds`) instead of requests to `/static/sounds/`.
@@ -106,7 +128,22 @@ What the patch changes (every change is marked "Block sandbox tile" or "Thunderb
   sketches and the sounds).
 All of these give the same bytes every time.
 
-## The tile folder
+## The tile folders
+
+Each tile's folder is in `..\tiles\` and holds only that tile's files (appmosphe.re's Publish uploads the whole folder):
+`..\tiles\thunderbird\` (Thunderbird Blocks, published) and `..\tiles\mandala\` (Mandala Blocks, not published yet).
+
+Mandala Blocks (stage 3):
+
+`python3 make_tile.py ../tiles/mandala --tile mandala --cc CLASSICUBE_DIR --game ClassiCube-roll --mandala-pack MANDALA_PACK_DIR --pack STORYBOOK_PACK_DIR --winter WINTER_PACK_DIR --generator ../mandala/mandala.js --page page-mandala --music MUSIC_DIR --sounds SOUNDS_DIR`
+
+(`make_pack.py OUT mandala` makes the Mandala pack. No world file: the page rolls the starting mandala, Rivers, 8 points,
+Desert stone, seed 4422, as the tile opens. No card or icon yet: stage 5.) `page-mandala\` is a copy of `page\` with the
+changes marked "Mandala Blocks" in `tile-host.js` (its section 6, rolled worlds; a change to the shared parts goes into both
+copies) and `index.html` loading `mandala-gen.js` first: `make_tile.py` makes that from `..\mandala\mandala.js`, the same
+text with each "export " taken off, as a plain script (a tile's frame may refuse a module's request).
+
+Thunderbird Blocks:
 
 `python3 make_tile.py OUT_DIR --cc CLASSICUBE_DIR --pack STORYBOOK_PACK_DIR --winter WINTER_PACK_DIR --world soria-moria.cw --page page --music MUSIC_DIR --sounds SOUNDS_DIR --card card/card.png --icon card/icon.png`
 
@@ -156,6 +193,16 @@ the Foundry's `scripts/set-tile-screenshot.mjs`.
   world with `arrive`; placing panes (open ground in four directions, a pillar's side, an existing pane) and one pane in the inventory;
   Fancy lighting for returning players (an `options.txt` with no lighting line gets `gfx-lightingmode=Fancy`, the rest kept;
   a player's own choice, in any letter case, kept).
+- Mandala Blocks, stage 3: `check_roll.py TILE page/test-host.html ../mandala/test/expected-v1.json OUT` (the tile's files and
+  Robin's limits; the page's generator gives every recorded version 1 world byte for byte; the start; Walk in to spot B; the
+  pause menu's "New world..."; the choices by click, right click and the arrow keys; Points; Roll; the typed seed; Back to the
+  world as it was, and from the start to the start; world-saved's recipe, also after building; a host's world closing the
+  screens and having no recipe; a host's world in the welcome with no start; the roll times). `check_chains_roll.py OUT [a|b]`
+  with `loaders/servers.mjs` running on the Mandala Blocks tile (as for `check_chains.py`): through each loader, the hello,
+  the generator in the tile's frame, 4422 byte for byte, the start, a roll, world-saved's recipe.
+- `phone-check.html` (Mandala Blocks, for the phones, MB9 and MB10): rolls the 36 recorded worlds and 4422 with
+  `../tiles/mandala/mandala-gen.js`, checks each file's length and checksum against Node's (written into the page) and
+  times each roll. Serve the repo's folder over the home network and open `build/phone-check.html` on the phone.
 - `page/test-host.html?tile=http://…/#worlds`: a host to try by hand (`#raku` sends a welcome saying `host: 'raku'`;
   `?allow=…` sets what the frame allows; `?world=…` names the world `#gift` hands over; round 8: `?pack=winter` puts a remembered
   pack in the welcome, `?worldpack=…` names #gift's world's pack, `sendWorld(name, bytes, pack)` from the console; round 9: `#portals`

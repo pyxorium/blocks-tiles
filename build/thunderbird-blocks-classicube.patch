@@ -1,3 +1,31 @@
+diff --git a/misc/makefiles/webtile-roll.mk b/misc/makefiles/webtile-roll.mk
+new file mode 100644
+index 000000000..348735989
+--- /dev/null
++++ b/misc/makefiles/webtile-roll.mk
+@@ -0,0 +1,22 @@
++SOURCE_DIRS := src src/webclient
++BUILD_DIR	:= build/webtile-roll
++TARGET 		:= ClassiCube-roll
++
++CFLAGS	:= -DCC_TILE_SYSFONT -DCC_TILE_ABOUT -DCC_TILE_INPUT -DCC_TILE_MUSIC -DCC_TILE_WORLDS -DCC_TILE_BLOCKS -DCC_TILE_PACKS -DCC_TILE_PORTALS -DCC_TILE_ROLL
++LDFLAGS	:= -O2 -s WASM=1 -s NO_EXIT_RUNTIME=1 -s ABORTING_MALLOC=0 -s ALLOW_MEMORY_GROWTH=1 -s ENVIRONMENT=web -s TOTAL_STACK=256Kb
++LIBS 	:= --js-library src/webclient/interop_web.js
++include misc/makefiles/common_config.mk
++
++
++#---------------------------------------------------------------------------------
++# executable generation
++#---------------------------------------------------------------------------------
++CC      := emcc
++OEXT    := .js
++include misc/makefiles/common_build.mk
++
++
++#---------------------------------------------------------------------------------
++# common targets
++#---------------------------------------------------------------------------------
++include misc/makefiles/common_targets.mk
 diff --git a/misc/makefiles/webtile.mk b/misc/makefiles/webtile.mk
 new file mode 100644
 index 000000000..3241baac5
@@ -145,10 +173,10 @@ index 8b206a334..0b84dca11 100644
  }
  
 diff --git a/src/Game.c b/src/Game.c
-index 20b41579f..2112220fa 100644
+index 20b41579f..e78e6f589 100644
 --- a/src/Game.c
 +++ b/src/Game.c
-@@ -449,6 +449,12 @@ static void Game_Load(void) {
+@@ -449,6 +449,15 @@ static void Game_Load(void) {
  		if (comp->Init) comp->Init();
  	}
  
@@ -158,10 +186,13 @@ index 20b41579f..2112220fa 100644
 +#ifdef CC_TILE_PORTALS
 +	{ extern void Tile_PortalsInit(void); Tile_PortalsInit(); }   /* Thunderbird Blocks tile: gateways (round 9) */
 +#endif
++#ifdef CC_TILE_ROLL
++	{ extern void Tile_RollInit(void); Tile_RollInit(); }   /* Mandala Blocks tile: rolled worlds (stage 3) */
++#endif
  	TexturePack_ExtractCurrent(true);
  	if (TexturePack_DefaultMissing) {
  		Window_ShowDialog("Missing file",
-@@ -662,8 +668,20 @@ static void LimitFPS(void) {
+@@ -662,8 +671,20 @@ static void LimitFPS(void) {
  }
  #endif
  
@@ -182,7 +213,7 @@ index 20b41579f..2112220fa 100644
  	/* int MS = delta * 1000; Platform_Log1("ELAPSED: %i ms", &MS); */
  
  	if (!Gui_GetBlocksWorld()) {
-@@ -679,6 +697,9 @@ static CC_INLINE void Game_DrawFrame(float delta, float t) {
+@@ -679,6 +700,9 @@ static CC_INLINE void Game_DrawFrame(float delta, float t) {
  	} else {
  		RayTracer_SetInvalid(&Game_SelectedPos);
  	}
@@ -252,18 +283,360 @@ index c9a2d294c..399c5bf80 100644
  
  void MiscOptionsScreen_Show(void) {
 diff --git a/src/Menus.c b/src/Menus.c
-index eca96b04f..3d0e9a97d 100644
+index eca96b04f..d1f4b2671 100644
 --- a/src/Menus.c
 +++ b/src/Menus.c
-@@ -514,6 +514,137 @@ static void PauseScreenBase_AddWidgets(struct PauseScreen* s, int width) {
+@@ -512,7 +512,483 @@ static void PauseScreenBase_AddWidgets(struct PauseScreen* s, int width) {
+ /*########################################################################################################################*
+ *-------------------------------------------------------PauseScreen-------------------------------------------------------*
  *#########################################################################################################################*/
++#ifdef CC_TILE_ROLL
++static struct Widget* pause_widgets[1 + 6 + 2 + 1];
++static struct ButtonWidget pause_newWorld;   /* Mandala Blocks tile: "New world..." under the six */
++#else
  static struct Widget* pause_widgets[1 + 6 + 2];
- 
++#endif
++
++#ifdef CC_TILE_ROLL
++/*########################################################################################################################*
++*---------------------------------------------------Rolled worlds (stage 3)-----------------------------------------------*
++*#########################################################################################################################*/
++/* Mandala Blocks tile: the start (the starting world seen from above, turning, with "Walk in" and "New world...") and
++   the "New world" screen. Their words come from the page (Tile_Web.c, Module.tileRoll): text 0 to 3 the choices'
++   buttons ("Family: Rivers"), 10 the seed, 11 the world's recipe in a line (the start's chip); count() the number of
++   choices. The page rolls the world shown behind and says when its words change (version()). Not part of upstream. */
++extern int  Tile_RollText(int which, char* buf, int len);
++extern int  Tile_RollCount(void);
++extern int  Tile_RollVersion(void);
++extern int  Tile_RollBusy(void);
++extern void Tile_RollDo(int what, int arg);
++extern void Tile_RollSeed(const char* text);
++extern void Tile_RollEnter(void);
++extern int  Tile_RollBack(void);
++#define ROLL_MAX_CHOICES 4
++#define ROLL_DO_NEXT 1
++#define ROLL_DO_PREV 2
++#define ROLL_DO_ROLL 3
++#define ROLL_DO_WALK 4
++#define ROLL_DO_BACK 5
++
++static void Roll_SetText(struct ButtonWidget* w, int which, const char* after, struct FontDesc* font) {
++	char raw[256]; cc_string str; char buffer[STRING_SIZE];
++	String_InitArray(str, buffer);
++	if (Tile_RollText(which, raw, sizeof(raw))) String_AppendUtf8(&str, raw, String_Length(raw));
++	if (after) String_AppendConst(&str, after);
++	ButtonWidget_Set(w, &str, font);
++}
++
++/* ---- The start ---- */
++static struct RollStartScreen {
++	Screen_Body
++	struct TextWidget chip;
++	struct ButtonWidget walk, change;
++	int version;
++} RollStartScreen;
++static struct Widget* rollStart_widgets[3];
++
++static void RollStart_Walk(void* a, void* b)   { Tile_RollDo(ROLL_DO_WALK, 0); }
++/* (the next screen opens before this one closes, so the mouse is never left without a screen holding it) */
++static void RollStart_Change(void* a, void* b) {
++	Tile_RollEnter();
++	Gui_Remove((struct Screen*)&RollStartScreen);
++}
++static void RollStartScreen_ContextRecreated(void* screen) {
++	struct RollStartScreen* s = (struct RollStartScreen*)screen;
++	struct FontDesc titleFont, bodyFont;
++	char raw[256]; cc_string str; char buffer[STRING_SIZE];
++	Screen_UpdateVb(s);
++	Gui_MakeTitleFont(&titleFont);
++	Gui_MakeBodyFont(&bodyFont);
++	String_InitArray(str, buffer);
++	if (Tile_RollText(11, raw, sizeof(raw))) String_AppendUtf8(&str, raw, String_Length(raw));
++	TextWidget_Set(&s->chip, &str, &bodyFont);
++	ButtonWidget_SetConst(&s->walk,   "Walk in",      &titleFont);
++	ButtonWidget_SetConst(&s->change, "New world...", &titleFont);
++	s->version = Tile_RollVersion();
++	Font_Free(&titleFont);
++	Font_Free(&bodyFont);
++}
++static void RollStartScreen_Layout(void* screen) {
++	struct RollStartScreen* s = (struct RollStartScreen*)screen;
++	Widget_SetLocation(&s->chip,   ANCHOR_CENTRE, ANCHOR_MIN,    0, 10);
++	Widget_SetLocation(&s->walk,   ANCHOR_CENTRE, ANCHOR_MAX, -102, 30);
++	Widget_SetLocation(&s->change, ANCHOR_CENTRE, ANCHOR_MAX,  102, 30);
++}
++static void RollStartScreen_Init(void* screen) {
++	struct RollStartScreen* s = (struct RollStartScreen*)screen;
++	s->widgets    = rollStart_widgets;
++	s->numWidgets = 0;
++	s->maxWidgets = Array_Elems(rollStart_widgets);
++	TextWidget_Add(s,   &s->chip);
++	ButtonWidget_Add(s, &s->walk,   195, RollStart_Walk);
++	ButtonWidget_Add(s, &s->change, 195, RollStart_Change);
++	s->maxVertices = Screen_CalcDefaultMaxVertices(s);
++}
++static void RollStartScreen_Update(void* screen, float delta) {
++	struct RollStartScreen* s = (struct RollStartScreen*)screen;
++	if (Tile_RollVersion() != s->version) { RollStartScreen_ContextRecreated(s); RollStartScreen_Layout(s); s->dirty = true; }
++}
++/* no dimming: the world is the picture */
++static void RollScreen_RenderPlain(void* screen, float delta) { Screen_Render2Widgets(screen, delta); }
++static int RollStartScreen_KeyDown(void* screen, int key, struct InputDevice* device) {
++	if (key == device->escapeButton) return true;   /* nothing to go back to: the choice is Walk in or New world */
++	return Menu_InputDown(screen, key, device);
++}
++static const struct ScreenVTABLE RollStartScreen_VTABLE = {
++	RollStartScreen_Init,    RollStartScreen_Update, Screen_NullFunc,
++	RollScreen_RenderPlain,  Screen_BuildMesh,
++	RollStartScreen_KeyDown, Screen_InputUp,    Screen_TKeyPress, Screen_TText,
++	Menu_PointerDown,        Screen_PointerUp,  Menu_PointerMove, Screen_TMouseScroll,
++	RollStartScreen_Layout,  Screen_ContextLost, RollStartScreen_ContextRecreated,
++	Menu_PadAxis
++};
++void RollStartScreen_Show(void) {
++	struct RollStartScreen* s = &RollStartScreen;
++	s->grabsInput = true;
++	s->closable   = false;
++	s->VTABLE     = &RollStartScreen_VTABLE;
++	Gui_Add((struct Screen*)s, GUI_PRIORITY_MENU);
++}
++
++/* ---- New world ---- */
++static struct NewWorldScreen {
++	Screen_Body
++	struct FontDesc titleFont, textFont;
++	struct TextWidget title, hint;
++	struct ButtonWidget choices[ROLL_MAX_CHOICES], seed, roll, walk, back;
++	struct TextInputWidget input;
++	int count, version, busy;
++	cc_bool typing;
++} NewWorldScreen;
++static struct Widget* newWorld_widgets[2 + ROLL_MAX_CHOICES + 5];
++#define NewWorld_IsChoice(s, w) ((w) >= (struct Widget*)&(s)->choices[0] && (w) < (struct Widget*)&(s)->choices[(s)->count])
++
++static void NewWorldScreen_Rebuild(cc_bool typing);
++static void NewWorld_Choice(void* screen, void* widget) {
++	struct NewWorldScreen* s = (struct NewWorldScreen*)screen;
++	int i = (int)((struct ButtonWidget*)widget - s->choices);
++	if (!Tile_RollBusy()) Tile_RollDo(ROLL_DO_NEXT, i);
++}
++static void NewWorld_Roll(void* a, void* b) { if (!Tile_RollBusy()) Tile_RollDo(ROLL_DO_ROLL, 0); }
++static void NewWorld_Walk(void* a, void* b) { if (!Tile_RollBusy()) Tile_RollDo(ROLL_DO_WALK, 0); }
++static void NewWorld_Back(void* a, void* b) { if (!Tile_RollBusy()) Tile_RollDo(ROLL_DO_BACK, 0); }
++static void NewWorld_Seed(void* a, void* b) { if (!Tile_RollBusy()) NewWorldScreen_Rebuild(true); }
++#define NEWWORLD_AWAY -100000   /* the one of the seed button and the typed box not in use sits out of sight */
++static void NewWorld_SeedDone(struct NewWorldScreen* s) {
++	char raw[64];
++	int n = String_CopyToRaw(raw, sizeof(raw) - 1, &s->input.base.text);
++	raw[n] = '\0';
++	NewWorldScreen_Rebuild(false);
++	if (n) Tile_RollSeed(raw);
++}
++
++static void NewWorldScreen_SetTexts(struct NewWorldScreen* s) {
++	int i;
++	s->busy = Tile_RollBusy();
++	for (i = 0; i < s->count; i++) Roll_SetText(&s->choices[i], i, " >", &s->titleFont);
++	Roll_SetText(&s->seed, 10, NULL, &s->titleFont);
++	ButtonWidget_SetConst(&s->roll, s->busy ? "Rolling..." : "Roll", &s->titleFont);
++	Widget_SetDisabled(&s->roll, s->busy);
++	s->version = Tile_RollVersion();
++}
++static void NewWorldScreen_ContextLost(void* screen) {
++	struct NewWorldScreen* s = (struct NewWorldScreen*)screen;
++	Font_Free(&s->titleFont);
++	Font_Free(&s->textFont);
++	Screen_ContextLost(screen);
++}
++static void NewWorldScreen_ContextRecreated(void* screen) {
++	struct NewWorldScreen* s = (struct NewWorldScreen*)screen;
++	Screen_UpdateVb(s);
++	Gui_MakeTitleFont(&s->titleFont);
++	Gui_MakeBodyFont(&s->textFont);
++	TextWidget_SetConst(&s->title, "New world", &s->titleFont);
++	TextWidget_SetConst(&s->hint, s->typing ? "Type a number, Enter to roll it, Esc to leave it as it was" : "", &s->textFont);
++	TextInputWidget_SetFont(&s->input, &s->titleFont);
++	ButtonWidget_SetConst(&s->walk, "Walk in", &s->titleFont);
++	ButtonWidget_SetConst(&s->back, "Back",    &s->titleFont);
++	NewWorldScreen_SetTexts(s);
++}
++/* the buttons in one column over the view (400 wide; narrower boxes get 330) */
++static void NewWorldScreen_Layout(void* screen) {
++	struct NewWorldScreen* s = (struct NewWorldScreen*)screen;
++	int i, top = -125, y;
++	Widget_SetLocation(&s->title, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, top - 40);
++	for (i = 0; i < s->count; i++) Widget_SetLocation(&s->choices[i], ANCHOR_CENTRE, ANCHOR_CENTRE, 0, top + i * 50);
++	y = top + s->count * 50;
++	Widget_SetLocation(&s->input, ANCHOR_CENTRE, ANCHOR_CENTRE, s->typing ? 0 : NEWWORLD_AWAY, y);
++	Widget_SetLocation(&s->seed,  ANCHOR_CENTRE, ANCHOR_CENTRE, s->typing ? NEWWORLD_AWAY : 0, y);
++	Widget_SetDisabled(&s->input, !s->typing);
++	Widget_SetDisabled(&s->seed,   s->typing);
++	Widget_SetLocation(&s->hint, ANCHOR_CENTRE, ANCHOR_CENTRE,    0, y + 36);
++	Widget_SetLocation(&s->roll, ANCHOR_CENTRE, ANCHOR_CENTRE, -102, y + 60);
++	Widget_SetLocation(&s->walk, ANCHOR_CENTRE, ANCHOR_CENTRE,  102, y + 60);
++	Menu_LayoutBack(&s->back);
++}
++static void NewWorldScreen_Init(void* screen) {
++	struct NewWorldScreen* s = (struct NewWorldScreen*)screen;
++	struct MenuInputDesc desc;
++	cc_string seed; char seedBuffer[STRING_SIZE]; char raw[64];
++	int i;
++	s->widgets    = newWorld_widgets;
++	s->numWidgets = 0;
++	s->maxWidgets = Array_Elems(newWorld_widgets);
++	s->count = Tile_RollCount();
++	if (s->count > ROLL_MAX_CHOICES) s->count = ROLL_MAX_CHOICES;
++	if (s->count < 0) s->count = 0;
++
++	TextWidget_Add(s, &s->title);
++	for (i = 0; i < s->count; i++) ButtonWidget_Add(s, &s->choices[i], 400, NewWorld_Choice);
++	ButtonWidget_Add(s, &s->seed, 400, NewWorld_Seed);
++	MenuInput_Int(desc, 0, Int32_MaxValue, 0);
++	String_InitArray(seed, seedBuffer);
++	if (Tile_RollText(12, raw, sizeof(raw))) String_AppendUtf8(&seed, raw, String_Length(raw));
++	TextInputWidget_Add(s, &s->input, 400, &seed, &desc);
++	s->input.onscreenType = KEYBOARD_TYPE_INTEGER;
++	s->input.onscreenPlaceholder = "Seed";
++	s->input.base.showCaret = true;
++	TextWidget_Add(s,   &s->hint);
++	s->hint.color = PackedCol_Make(232, 232, 232, 255);
++	ButtonWidget_Add(s, &s->roll, 195, NewWorld_Roll);
++	ButtonWidget_Add(s, &s->walk, 195, NewWorld_Walk);
++	ButtonWidget_Add(s, &s->back, 200, NewWorld_Back);
++	s->maxVertices = Screen_CalcDefaultMaxVertices(s);
++	s->typing = false;
++}
++static void NewWorldScreen_Update(void* screen, float delta) {
++	struct NewWorldScreen* s = (struct NewWorldScreen*)screen;
++	if (Tile_RollVersion() != s->version || Tile_RollBusy() != s->busy) {
++		NewWorldScreen_SetTexts(s);
++		NewWorldScreen_Layout(s);
++		s->dirty = true;
++	}
++}
++/* lighter than the other menus, so each roll shows behind */
++static void NewWorldScreen_Render(void* screen, float delta) {
++	PackedCol top = PackedCol_Make(20, 22, 28, 60), bottom = PackedCol_Make(20, 22, 28, 90);
++	Gfx_Draw2DGradient(0, 0, Window_UI.Width, Window_UI.Height, top, bottom);
++	Screen_Render2Widgets(screen, delta);
++}
++static int NewWorldScreen_KeyDown(void* screen, int key, struct InputDevice* device) {
++	struct NewWorldScreen* s = (struct NewWorldScreen*)screen;
++	int hor, ver;
++	if (s->typing) {
++		if (key == device->escapeButton) { NewWorldScreen_Rebuild(false); return true; }
++		if (InputDevice_IsEnter(key, device)) { NewWorld_SeedDone(s); return true; }
++		Elem_HandlesKeyDown(&s->input.base, key, device);   /* Backspace, Delete, the arrows inside the number */
++		return true;
++	}
++	if (key == device->escapeButton) { NewWorld_Back(s, NULL); return true; }
++	/* left and right on a choice: back and on through its options */
++	Input_CalcDelta(key, device, &hor, &ver);
++	if (hor && s->selectedI >= 0 && NewWorld_IsChoice(s, s->widgets[s->selectedI])) {
++		int i = (int)((struct ButtonWidget*)s->widgets[s->selectedI] - s->choices);
++		if (!Tile_RollBusy()) Tile_RollDo(hor > 0 ? ROLL_DO_NEXT : ROLL_DO_PREV, i);
++		return true;
++	}
++	/* the right mouse button on a choice: back through its options */
++	if (key == CCMOUSE_R) {
++		int i;
++		for (i = 0; i < s->count; i++) {
++			if (!s->choices[i].active) continue;
++			if (!Tile_RollBusy()) Tile_RollDo(ROLL_DO_PREV, i);
++			return true;
++		}
++	}
++	return Menu_InputDown(screen, key, device);
++}
++static int NewWorldScreen_KeyPress(void* screen, char keyChar) {
++	struct NewWorldScreen* s = (struct NewWorldScreen*)screen;
++	if (s->typing) InputWidget_Append(&s->input.base, keyChar);
++	return true;
++}
++static int NewWorldScreen_TextChanged(void* screen, const cc_string* str) {
++	struct NewWorldScreen* s = (struct NewWorldScreen*)screen;
++	if (s->typing) InputWidget_SetText(&s->input.base, str);
++	return true;
++}
++static void NewWorldScreen_Free(void* screen) { OnscreenKeyboard_Close(); }
++static const struct ScreenVTABLE NewWorldScreen_VTABLE = {
++	NewWorldScreen_Init,    NewWorldScreen_Update, NewWorldScreen_Free,
++	NewWorldScreen_Render,  Screen_BuildMesh,
++	NewWorldScreen_KeyDown, Screen_InputUp,    NewWorldScreen_KeyPress, NewWorldScreen_TextChanged,
++	Menu_PointerDown,       Screen_PointerUp,  Menu_PointerMove,        Screen_TMouseScroll,
++	NewWorldScreen_Layout,  NewWorldScreen_ContextLost, NewWorldScreen_ContextRecreated,
++	Menu_PadAxis
++};
++void NewWorldScreen_Show(void) {
++	struct NewWorldScreen* s = &NewWorldScreen;
++	s->grabsInput = true;
++	s->closable   = false;   /* Escape is Back (the world the player was in), handled above */
++	s->VTABLE     = &NewWorldScreen_VTABLE;
++	Gui_Add((struct Screen*)s, GUI_PRIORITY_MENU);
++}
++/* the Seed line: the button, or the typed box in its place (starting from the seed shown) */
++static void NewWorldScreen_Rebuild(cc_bool typing) {
++	struct NewWorldScreen* s = &NewWorldScreen;
++	cc_string seed; char seedBuffer[STRING_SIZE];
++	s->typing = typing;
++	if (typing) {
++		/* an empty box: the number typed is the seed (the one shown stays if nothing is typed) */
++		String_InitArray(seed, seedBuffer);
++		InputWidget_SetText(&s->input.base, &seed);
++		s->selectedI = 1 + s->count + 1;   /* title, the choices, the seed button, then the typed box */
++		TextInputWidget_OpenKeyboard(&s->input, NULL);
++	} else {
++		s->selectedI = -1;
++		OnscreenKeyboard_Close();
++	}
++	NewWorldScreen_ContextRecreated(s);
++	NewWorldScreen_Layout(s);
++	s->dirty = true;
++}
++/* the start opens again (Back on "New world" opened from the start): it opens before "New world" closes */
++void Tile_RollBackToStart(void) {
++	RollStartScreen_Show();
++	NewWorldScreen.typing = false;
++	Gui_Remove((struct Screen*)&NewWorldScreen);
++}
++void Tile_RollCloseScreens(void) {
++	NewWorldScreen.typing = false;
++	Gui_Remove((struct Screen*)&NewWorldScreen);
++	Gui_Remove((struct Screen*)&RollStartScreen);
++}
++int Tile_RollScreenOpen(void) {
++	int i;
++	for (i = 0; i < Gui.ScreensCount; i++) {
++		if (Gui_Screens[i] == (struct Screen*)&RollStartScreen) return 1;
++		if (Gui_Screens[i] == (struct Screen*)&NewWorldScreen)  return NewWorldScreen.typing ? 3 : 2;
++	}
++	return 0;
++}
++static void Pause_NewWorld(void* a, void* b) {
++	Tile_RollEnter();
++	Gui_Remove((struct Screen*)&PauseScreen);
++}
++#endif
++
 +#ifdef CC_TILE_ABOUT
 +/*########################################################################################################################*
 +*-------------------------------------------------------AboutScreen-------------------------------------------------------*
 +*#########################################################################################################################*/
 +/* Thunderbird Blocks tile: credits and licences, opened from the pause menu. Not part of upstream ClassiCube. */
++#ifdef CC_TILE_ROLL
++/* Mandala Blocks tile (stage 3, a placeholder: stage 5 settles the name and the final words) */
++#define ABOUT_TITLE "Mandala Blocks"
++static const char* const about_lines[] = {
++	"Built on ClassiCube by UnknownShadow200",
++	"and contributors (BSD 3-clause licence;",
++	"ClassiCube doesn't endorse this tile).",
++	"Art: the Mandala, Storybook and Winter packs by Thunderbird Caf\x82, CC0.",
++	"Worlds rolled from a recipe, symmetric around a centre, inspired by",
++	"the symmetric designs of many cultures: mandalas, geometric gardens,",
++	"rose windows, star forts. It claims to be none of them.",
++	"Licences: LICENSE-ClassiCube.txt, ART-LICENSE.txt"
++};
++#else
 +static const char* const about_lines[] = {
 +	"Built on ClassiCube by UnknownShadow200",
 +	"and contributors (BSD 3-clause licence;",
@@ -274,6 +647,7 @@ index eca96b04f..3d0e9a97d 100644
 +	"something bright and glittering\" (1900).",
 +	"Licences: LICENSE-ClassiCube.txt, ART-LICENSE.txt"
 +};
++#endif
 +#define ABOUT_LINES 8
 +/* Play in Raku: one line and a button; if the page can't open Raku (pop-ups refused), three lines saying how */
 +#define ABOUT_RAKU_LINES 3
@@ -315,7 +689,11 @@ index eca96b04f..3d0e9a97d 100644
 +	Screen_UpdateVb(s);
 +	Gui_MakeTitleFont(&titleFont);
 +	Gui_MakeBodyFont(&bodyFont);
++	#ifdef CC_TILE_ROLL
++	TextWidget_SetConst(&s->title, ABOUT_TITLE, &titleFont);
++#else
 +	TextWidget_SetConst(&s->title, "Thunderbird Blocks", &titleFont);
++#endif
 +	for (i = 0; i < ABOUT_LINES; i++) TextWidget_SetConst(&s->lines[i], about_lines[i], &bodyFont);
 +	for (i = 0; i < ABOUT_RAKU_LINES; i++) {
 +		const char* text = "";
@@ -389,17 +767,19 @@ index eca96b04f..3d0e9a97d 100644
 +	AboutScreen_Show();
 +}
 +#endif
-+
+ 
  static void PauseScreen_CheckHacksAllowed(void* screen) {
  	struct PauseScreen* s = (struct PauseScreen*)screen;
- 	if (Gui.ClassicMenu) return;
-@@ -528,13 +659,32 @@ static void PauseScreen_ContextRecreated(void* screen) {
+@@ -528,13 +1004,60 @@ static void PauseScreen_ContextRecreated(void* screen) {
  	struct FontDesc titleFont;
  	PauseScreenBase_ContextRecreated(s, &titleFont);
  
 +#ifdef CC_TILE_ABOUT
 +	/* Thunderbird Blocks tile: quitting would leave a dead box, so this button opens About */
 +	ButtonWidget_SetConst(&s->quit, "About", &titleFont);
++#ifdef CC_TILE_ROLL
++	ButtonWidget_SetConst(&pause_newWorld, "New world...", &titleFont);
++#endif
 +#else
  	ButtonWidget_SetConst(&s->quit, "Quit game", &titleFont);
 +#endif
@@ -414,6 +794,17 @@ index eca96b04f..3d0e9a97d 100644
 +	/* (measured in the units the menus are laid out in: canvas pixels over the screen's density) */
 +	if (Window_Main.Width / DisplayInfo.ScaleX < 660 && Window_Main.Height / DisplayInfo.ScaleY >= 440) {
 +		int i;
++#ifdef CC_TILE_ROLL
++		/* Mandala Blocks tile: seven buttons in the column, "New world..." last */
++		for (i = 0; i < s->descsCount; i++) {
++			Widget_SetLocation(&s->btns[i], ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -135 + i * 42);
++		}
++		Widget_SetLocation(&pause_newWorld, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -135 + s->descsCount * 42);
++		Menu_LayoutBack(&s->back);
++		Widget_SetLocation(&s->quit,  ANCHOR_MAX,    ANCHOR_MIN,    5,    5);
++		Widget_SetLocation(&s->title, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -180);
++		return;
++#endif
 +		for (i = 0; i < s->descsCount; i++) {
 +			Widget_SetLocation(&s->btns[i], ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -112 + i * 45);
 +		}
@@ -423,22 +814,39 @@ index eca96b04f..3d0e9a97d 100644
 +		return;
 +	}
 +#endif
++#ifdef CC_TILE_ROLL
++	/* Mandala Blocks tile: the six a row higher, "New world..." under them */
++	{
++		int i;
++		for (i = 0; i < s->descsCount; i++) {
++			Widget_SetLocation(&s->btns[i], ANCHOR_CENTRE, ANCHOR_CENTRE, s->descs[i].x, s->descs[i].y - 25);
++		}
++		Widget_SetLocation(&pause_newWorld, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, 75);
++		Menu_LayoutBack(&s->back);
++		Widget_SetLocation(&s->quit,  ANCHOR_MAX,    ANCHOR_MAX,    5,    5);
++		Widget_SetLocation(&s->title, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -125);
++		return;
++	}
++#endif
  	Menu_LayoutButtons(s->btns, s->descs, s->descsCount);
  	Menu_LayoutBack(&s->back);
  	Widget_SetLocation(&s->quit,  ANCHOR_MAX,    ANCHOR_MAX,    5,    5);
-@@ -561,7 +711,11 @@ static void PauseScreen_Init(void* screen) {
+@@ -561,7 +1084,14 @@ static void PauseScreen_Init(void* screen) {
  	s->descs      = descs;
  	s->descsCount = Array_Elems(descs);
  	PauseScreenBase_AddWidgets(s, 300);
 +#ifdef CC_TILE_ABOUT
 +	ButtonWidget_Add(s, &s->quit, 120, AboutScreen_Open);
++#ifdef CC_TILE_ROLL
++	ButtonWidget_Add(s, &pause_newWorld, 300, Pause_NewWorld);
++#endif
 +#else
  	ButtonWidget_Add(s, &s->quit, 120, PauseScreenBase_Quit);
 +#endif
  	s->maxVertices = Screen_CalcDefaultMaxVertices(s);
  
  	if (Server.IsSinglePlayer) return;
-@@ -1326,13 +1480,24 @@ void ClassicGenScreen_Show(void) {
+@@ -1326,13 +1856,24 @@ void ClassicGenScreen_Show(void) {
  /*########################################################################################################################*
  *----------------------------------------------------SaveLevelScreen------------------------------------------------------*
  *#########################################################################################################################*/
@@ -463,7 +871,7 @@ index eca96b04f..3d0e9a97d 100644
  } SaveLevelScreen;
  
  static void SaveLevelScreen_UpdateSave(struct SaveLevelScreen* s) {
-@@ -1387,6 +1552,27 @@ static cc_result DoSaveMap(const cc_string* path, struct GZipState* state) {
+@@ -1387,6 +1928,40 @@ static cc_result DoSaveMap(const cc_string* path, struct GZipState* state) {
  	return 0;
  }
  
@@ -487,11 +895,24 @@ index eca96b04f..3d0e9a97d 100644
 +	return 0;
 +}
 +#endif
++#ifdef CC_TILE_ROLL
++/* Mandala Blocks tile, stage 3: keep the open world in a file of the game's own (not in maps/, so the page doesn't take
++   it for a save), for Back on "New world" (Tile_Web.c). 0 when saved. */
++cc_result Tile_SaveWorldTo(const cc_string* path) {
++	struct GZipState* state;
++	cc_result res;
++	state = (struct GZipState*)Mem_TryAlloc(1, sizeof(struct GZipState));
++	if (!state) return ERR_OUT_OF_MEMORY;
++	res = DoSaveMap(path, state);
++	Mem_Free(state);
++	return res;
++}
++#endif
 +
  static cc_result SaveLevelScreen_SaveMap(const cc_string* path) {
  	struct GZipState* state;
  	cc_result res;
-@@ -1432,13 +1618,21 @@ static void SaveLevelScreen_Save(void* screen, void* widget) {
+@@ -1432,13 +2007,21 @@ static void SaveLevelScreen_Save(void* screen, void* widget) {
  	if ((res = SaveLevelScreen_SaveMap(&path))) return;
  
  	Chat_Add1("&eSaved map to: %s", &path);
@@ -513,7 +934,7 @@ index eca96b04f..3d0e9a97d 100644
  		CPE_SendNotifyAction(NOTIFY_ACTION_LEVEL_SAVED, 0);
  	}
  }
-@@ -1513,6 +1707,11 @@ static void SaveLevelScreen_ContextRecreated(void* screen) {
+@@ -1513,6 +2096,11 @@ static void SaveLevelScreen_ContextRecreated(void* screen) {
  #else
  	ButtonWidget_SetConst(&s->file,   "Save file...", &s->titleFont);
  #endif
@@ -525,7 +946,7 @@ index eca96b04f..3d0e9a97d 100644
  }
  
  static void SaveLevelScreen_Update(void* screen, float delta) {
-@@ -1524,7 +1723,13 @@ static void SaveLevelScreen_Layout(void* screen) {
+@@ -1524,7 +2112,13 @@ static void SaveLevelScreen_Layout(void* screen) {
  	struct SaveLevelScreen* s = (struct SaveLevelScreen*)screen;
  	Widget_SetLocation(&s->input, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -30);
  	Widget_SetLocation(&s->save,  ANCHOR_CENTRE, ANCHOR_CENTRE, 0,  20);
@@ -539,7 +960,7 @@ index eca96b04f..3d0e9a97d 100644
  
  	Widget_SetLocation(&s->file, ANCHOR_CENTRE, ANCHOR_MAX, 0, 70);
  	Menu_LayoutBack(&s->cancel);
-@@ -1547,6 +1752,10 @@ static void SaveLevelScreen_Init(void* screen) {
+@@ -1547,6 +2141,10 @@ static void SaveLevelScreen_Init(void* screen) {
  	Menu_SelectWidget((struct Screen*)s, 3); /* s->input */
  
  	TextWidget_Add(s, &s->desc);
@@ -550,7 +971,7 @@ index eca96b04f..3d0e9a97d 100644
  	s->input.onscreenPlaceholder = "Map name";
  	s->input.base.OnTextChanged  = SaveLevelScreen_OnInputTextChanged;
  
-@@ -1582,6 +1791,9 @@ static void TexturePackScreen_EntryClick(void* screen, void* widget) {
+@@ -1582,6 +2180,9 @@ static void TexturePackScreen_EntryClick(void* screen, void* widget) {
  	TexturePack_SetDefault(&file);
  	TexturePack_Url.length = 0;
  	res = TexturePack_ExtractCurrent(true);
@@ -560,7 +981,7 @@ index eca96b04f..3d0e9a97d 100644
  
  	CPE_SendNotifyAction(NOTIFY_ACTION_TEXTURE_PACK_CHANGED, NOTIFY_ACTION_VALUE__TEXTURE_CHANGE_FROM_USER);
  
-@@ -1599,10 +1811,24 @@ static void TexturePackScreen_FilterFiles(const cc_string* path, void* obj, int
+@@ -1599,10 +2200,24 @@ static void TexturePackScreen_FilterFiles(const cc_string* path, void* obj, int
  		Directory_Enum(path, obj, TexturePackScreen_FilterFiles);
  	} else if (String_CaselessEnds(path, &zip)) {
  		Utils_UNSAFE_TrimFirstDirectory(&relPath);
@@ -585,7 +1006,7 @@ index eca96b04f..3d0e9a97d 100644
  static void TexturePackScreen_LoadEntries(struct ListScreen* s) {
  	static const cc_string path = String_FromConst("texpacks");
  	Directory_Enum(&path, &s->entries, TexturePackScreen_FilterFiles);
-@@ -1616,6 +1842,9 @@ static void TexturePackScreen_UploadCallback(const cc_string* path) {
+@@ -1616,6 +2231,9 @@ static void TexturePackScreen_UploadCallback(const cc_string* path) {
  
  	ListScreen_Reload(&ListScreen);
  	TexturePack_SetDefault(&relPath);
@@ -595,7 +1016,7 @@ index eca96b04f..3d0e9a97d 100644
  #else
  	String_Copy(&TexturePack_Path, path);
  #endif
-@@ -1650,6 +1879,9 @@ void TexturePackScreen_Show(void) {
+@@ -1650,6 +2268,9 @@ void TexturePackScreen_Show(void) {
  	s->EntryClick  = TexturePackScreen_EntryClick;
  	s->DoneClick   = Menu_SwitchPause;
  	s->UpdateEntry = ListScreen_UpdateEntry;
@@ -704,10 +1125,10 @@ index eeb7d0570..3cc982042 100644
  	Widget_Layout(&s->thumbstick);
 diff --git a/src/webclient/Tile_Web.c b/src/webclient/Tile_Web.c
 new file mode 100644
-index 000000000..05838d13c
+index 000000000..2bde19c06
 --- /dev/null
 +++ b/src/webclient/Tile_Web.c
-@@ -0,0 +1,644 @@
+@@ -0,0 +1,917 @@
 +/* Block sandbox tile: the C half of the "worlds as plain bytes" connection point.
 +   The page writes a world file into the in-memory filesystem, then calls this to load it.
 +   Not part of upstream ClassiCube. */
@@ -1144,6 +1565,10 @@ index 000000000..05838d13c
 +static void Tile_OnBlockChanged(void* obj, IVec3 coords, BlockID old, BlockID now) { tileChanged = true; }
 +EMSCRIPTEN_KEEPALIVE int  Tile_Changed(void)      { return tileChanged; }
 +EMSCRIPTEN_KEEPALIVE void Tile_ClearChanged(void) { tileChanged = false; }
++#ifdef CC_TILE_ROLL
++/* Mandala Blocks tile: Back on "New world" puts the world's unsaved changes back as they were */
++void Tile_SetChanged(int changed) { tileChanged = changed != 0; }
++#endif
 +
 +/* ---- Notes: one line in the game's chat ---- */
 +EMSCRIPTEN_KEEPALIVE void Tile_Note(const char* text) {
@@ -1350,6 +1775,275 @@ index 000000000..05838d13c
 +	Event_Register_(&WorldEvents.MapLoaded, NULL, Tile_PortalsMapLoaded);   /* after Tile_AddOurBlocks */
 +	Event_Register_(&UserEvents.BlockChanged, NULL, Tile_OnBlockChanged);
 +	ScheduledTask_Add(GAME_DEF_TICKS, Tile_PortalTick);
++}
++#endif
++
++/* Mandala Blocks tile, stage 3 (CC_TILE_ROLL): worlds rolled from a recipe. The page rolls them (mandala.js) and hands
++   them over as files; the game only shows them. Three parts:
++   - the view from above: a camera turning slowly round the world's centre, high up, with no player, hotbar,
++     crosshair or held block (and the clouds moved out of the way while it shows);
++   - the "New world" screen and the start screen (Menus.c), whose buttons and words come from the page
++     (Module.tileRoll), so this code knows nothing of mandalas: a later tile can give the same screen its own choices;
++   - keeping the world the player was in when they open "New world", so Back returns to it as it was.
++   Not part of upstream ClassiCube. */
++#ifdef CC_TILE_ROLL
++#include "../Camera.h"
++#include "../Entity.h"
++#include "../Graphics.h"
++#include "../Picking.h"
++#include "../HeldBlockRenderer.h"
++#include "../Event.h"
++#include "../Platform.h"
++#include "../Stream.h"
++#include "../Deflate.h"
++#include "../Input.h"
++
++#define ROLL_TURN_SECONDS 120.0f   /* one turn of the view from above */
++static cc_bool ovOn, ovHeld, ovHotbar, ovCross;
++static int     ovClouds, ovView;
++static struct Camera* ovPrev;
++static double  ovStart;
++
++#define ROLL_PITCH_DEG    50.0f    /* how steeply the view looks down */
++#define ROLL_FIT          1.12f    /* a little room round the world */
++/* how far from the world's middle the view sits: far enough that the whole world (a circle of half its width, seen
++   at that slant) fits the box, across and up and down, at the player's field of view */
++static float Overview_Distance(void) {
++	float side = (float)(World.Width > World.Length ? World.Width : World.Length);
++	float half = side / 2.0f * ROLL_FIT, fov = Camera.Fov * MATH_DEG2RAD / 2.0f;
++	float tanV = Math_SinF(fov) / Math_CosF(fov), aspect = (float)Game.Width / (float)(Game.Height ? Game.Height : 1);
++	float p = ROLL_PITCH_DEG * MATH_DEG2RAD;
++	float across = half / (tanV * aspect), upDown = half * Math_SinF(p) / tanV;
++	return across > upDown ? across : upDown;
++}
++static void Overview_Frame(Vec3* pos, Vec2* rot) {
++	float d    = Overview_Distance(), p = ROLL_PITCH_DEG * MATH_DEG2RAD, look = World.Height * 0.4f;
++	float r    = d * Math_CosF(p);
++	float yaw  = (float)((Game.Time - ovStart) / ROLL_TURN_SECONDS) * 2.0f * MATH_PI;
++	pos->x = World.Width  / 2.0f - r * Math_SinF(yaw);
++	pos->z = World.Length / 2.0f + r * Math_CosF(yaw);
++	pos->y = look + d * Math_SinF(p);
++	rot->x = yaw;
++	rot->y = p;   /* down toward the middle of the world */
++}
++static void Overview_GetProjection(struct Matrix* proj) {
++	float fovy = Camera.Fov * MATH_DEG2RAD, aspect = (float)Game.Width / (float)Game.Height;
++	Gfx_CalcPerspectiveMatrix(proj, fovy, aspect, (float)(Game_ViewDistance > 600 ? Game_ViewDistance : 600));
++}
++static void Overview_GetView(struct Matrix* mat) {
++	Vec3 pos; Vec2 rot;
++	Overview_Frame(&pos, &rot);
++	Matrix_LookRot(mat, pos, rot);
++}
++static Vec2 Overview_GetOrientation(void) { Vec3 pos; Vec2 rot; Overview_Frame(&pos, &rot); return rot; }
++static Vec3 Overview_GetPosition(float t) { Vec3 pos; Vec2 rot; Overview_Frame(&pos, &rot); return pos; }
++static void Overview_UpdateMouse(struct LocalPlayer* p, float delta) { }
++static void Overview_RawMovement(float dx, float dy, int device) { }
++static void Overview_Focus(void) { }
++static void Overview_PickedBlock(struct RayTracer* t) { RayTracer_SetInvalid(t); }
++static cc_bool Overview_Zoom(float amount) { return false; }
++static struct Camera cam_Overview = {
++	false,
++	Overview_GetProjection,  Overview_GetView,
++	Overview_GetOrientation, Overview_GetPosition,
++	Overview_UpdateMouse,    Overview_RawMovement,
++	Overview_Focus,          Overview_Focus,
++	Overview_PickedBlock,    Overview_Zoom,
++};
++
++/* on: the view from above (the clouds lifted far out of sight, kept as they were for the world's own file) */
++void Tile_OverviewSet(cc_bool on) {
++	if (on == ovOn) return;
++	ovOn = on;
++	/* the camera that has the mouse lets go of it first (pointer lock, raw movement), the new one takes it */
++	if (!Gui.InputGrab) Camera.Active->LoseFocus();
++	if (on) {
++		ovPrev   = Camera.Active; Camera.Active = &cam_Overview;
++		ovHeld   = HeldBlockRenderer_Show; HeldBlockRenderer_Show = false;
++		ovHotbar = Gui.HideHotbar;    Gui.HideHotbar    = true;
++		ovCross  = Gui.HideCrosshair; Gui.HideCrosshair = true;
++		ovClouds = Env.CloudsHeight;  Env_SetCloudsHeight(4096);
++		/* the whole world clear, not in the haze: the fog follows the player's view distance every frame, so that
++		   is what changes (not saved in the options; put back as it was) */
++		ovView   = Game_UserViewDistance; Game_UserViewDistance = 1024; Game_SetViewDistance(1024);
++		ovStart  = Game.Time;
++	} else {
++		Camera.Active = ovPrev ? ovPrev : Camera.Active;
++		HeldBlockRenderer_Show = ovHeld;
++		Gui.HideHotbar = ovHotbar; Gui.HideCrosshair = ovCross;
++		Env_SetCloudsHeight(ovClouds);
++		Game_UserViewDistance = ovView; Game_SetViewDistance(ovView);
++	}
++	if (!Gui.InputGrab) Camera.Active->AcquireFocus();
++	Camera_UpdateProjection();
++}
++cc_bool Tile_OverviewOn(void) { return ovOn; }
++
++/* A world opening keeps the clouds lifted while the view from above shows (its own height is kept for later) */
++static void Roll_MapLoaded(void* obj);
++
++/* ---- The page's side (Module.tileRoll in the page) ---- */
++EM_JS(int, tile_js_roll_text, (int which, char* buf, int len), {
++	try {
++		var t = Module.tileRoll ? Module.tileRoll.text(which) : null;
++		if (t === null || t === undefined) return 0;
++		stringToUTF8(String(t), buf, len); return 1;
++	} catch (e) { return 0; }
++});
++EM_JS(int, tile_js_roll_count, (void), {
++	try { return Module.tileRoll ? (Module.tileRoll.count() | 0) : 0; } catch (e) { return 0; }
++});
++EM_JS(int, tile_js_roll_version, (void), {
++	try { return Module.tileRoll ? (Module.tileRoll.version() | 0) : 0; } catch (e) { return 0; }
++});
++EM_JS(int, tile_js_roll_busy, (void), {
++	try { return Module.tileRoll && Module.tileRoll.busy() ? 1 : 0; } catch (e) { return 0; }
++});
++EM_JS(void, tile_js_roll_do, (int what, int arg), {
++	try {
++		var r = Module.tileRoll; if (!r) return;
++		if (what === 1) r.cycle(arg, 1); else if (what === 2) r.cycle(arg, -1);
++		else if (what === 3) r.roll(); else if (what === 4) r.walkIn(); else if (what === 5) r.back();
++		else if (what === 6) r.enter(); else if (what === 7) r.opened();
++	} catch (e) { console.warn(e); }
++});
++EM_JS(void, tile_js_roll_seed, (const char* text), {
++	try { if (Module.tileRoll) Module.tileRoll.seed(UTF8ToString(text)); } catch (e) { console.warn(e); }
++});
++int  Tile_RollText(int which, char* buf, int len) { buf[0] = '\0'; return tile_js_roll_text(which, buf, len); }
++int  Tile_RollCount(void)   { return tile_js_roll_count(); }
++int  Tile_RollVersion(void) { return tile_js_roll_version(); }
++int  Tile_RollBusy(void)    { return tile_js_roll_busy(); }
++void Tile_RollDo(int what, int arg) { tile_js_roll_do(what, arg); }
++void Tile_RollSeed(const char* text) { tile_js_roll_seed(text); }
++
++/* ---- Keeping the world the player was in (Back on "New world"): saved quietly outside maps/, so the page hears
++   nothing (only files in maps/ reach it as saves), with where the player stood and whether it had unsaved changes ---- */
++#define ROLL_KEEP_PATH "tile-keep.cw"
++extern cc_result Tile_SaveWorldTo(const cc_string* path);   /* Menus.c */
++#ifdef CC_TILE_PORTALS
++extern int  Tile_Changed(void);
++extern void Tile_SetChanged(int changed);
++#endif
++static cc_bool keepValid; static int keepChanged;
++static struct LocationUpdate keepAt;
++static cc_string keepName; static char keepNameBuffer[STRING_SIZE];
++
++int Tile_RollKeep(void) {
++	cc_string path = String_FromConst(ROLL_KEEP_PATH);
++	struct Entity* e = &Entities.CurPlayer->Base;
++	keepValid = false;
++	if (!World.Loaded || !World.Blocks) return 1;
++	if (Tile_SaveWorldTo(&path)) return 1;
++	String_InitArray(keepName, keepNameBuffer);
++	String_Copy(&keepName, &World.Name);
++	keepAt.flags = LU_HAS_POS | LU_HAS_YAW | LU_HAS_PITCH | LU_POS_ABSOLUTE_INSTANT;
++	keepAt.pos = e->Position; keepAt.yaw = e->Yaw; keepAt.pitch = e->Pitch;
++#ifdef CC_TILE_PORTALS
++	keepChanged = Tile_Changed();
++#endif
++	keepValid = true;
++	return 0;
++}
++/* Back: the kept world again, the player where they stood, its name and unsaved changes as they were. 0 when done. */
++int Tile_RollRestore(void) {
++	cc_string path = String_FromConst(ROLL_KEEP_PATH);
++	struct Entity* e;
++	if (!keepValid) return 1;
++	keepValid = false;
++	if (Map_LoadFrom(&path)) return 1;
++	String_Copy(&World.Name, &keepName);
++	e = &Entities.CurPlayer->Base;
++	e->VTABLE->SetLocation(e, &keepAt);
++	e->Velocity.x = 0; e->Velocity.y = 0; e->Velocity.z = 0;
++#ifdef CC_TILE_PORTALS
++	Tile_SetChanged(keepChanged);
++#endif
++	return 0;
++}
++cc_bool Tile_RollHasKeep(void) { return keepValid; }
++
++/* ---- For the page ---- */
++/* the page names the world the tile starts in (the starting mandala) and asks for the start: the view from above
++   with "Walk in" and "New world..." once that world has opened */
++static cc_bool rollStartWanted;
++extern void RollStartScreen_Show(void);
++extern void NewWorldScreen_Show(void);
++extern void Tile_RollCloseScreens(void);
++extern void Tile_RollBackToStart(void);
++EMSCRIPTEN_KEEPALIVE void Tile_RollStart(void) { rollStartWanted = true; }
++
++/* a world the page rolled: opened behind the screens, the view from above kept. 0 when it opened. */
++EMSCRIPTEN_KEEPALIVE int Tile_RollShow(const char* src) {
++	return Tile_LoadWorld(src);
++}
++/* Walk in: the player where the page says (the recipe's arrival), the view from above and the screens gone */
++EMSCRIPTEN_KEEPALIVE void Tile_RollPlace(float x, float y, float z, float yaw, float pitch) {
++	struct Entity* e = &Entities.CurPlayer->Base;
++	struct LocationUpdate u = { 0 };
++	u.flags = LU_HAS_POS | LU_HAS_YAW | LU_HAS_PITCH | LU_POS_ABSOLUTE_INSTANT;
++	u.pos.x = x; u.pos.y = y; u.pos.z = z; u.yaw = yaw; u.pitch = pitch;
++	e->VTABLE->SetLocation(e, &u);
++	e->Velocity.x = 0; e->Velocity.y = 0; e->Velocity.z = 0;
++	keepValid = false;
++	Tile_RollCloseScreens();
++	Tile_OverviewSet(false);
++}
++/* Back on "New world": the world the player was in, as it was: 0. Opened from the start (nothing kept): back to the
++   start, the view from above staying, and 2 (the page then shows the starting world again). 1: the kept world
++   couldn't be opened. */
++EMSCRIPTEN_KEEPALIVE int Tile_RollBack(void) {
++	int res;
++	if (!keepValid) {
++		Tile_RollBackToStart();
++		return 2;
++	}
++	res = Tile_RollRestore();
++	Tile_RollCloseScreens();
++	Tile_OverviewSet(false);
++	return res;
++}
++/* a host's world arrives: close the start or "New world" (the host's world always wins, CC10) */
++EMSCRIPTEN_KEEPALIVE void Tile_RollClose(void) {
++	keepValid = false;
++	Tile_RollCloseScreens();
++	Tile_OverviewSet(false);
++}
++/* "New world...": keep the world the player is in, the view from above on, the screen open; the page then rolls */
++void Tile_RollEnter(void) {
++	if (!ovOn) Tile_RollKeep();
++	Tile_OverviewSet(true);
++	NewWorldScreen_Show();
++	Tile_RollDo(6, 0);
++}
++/* For the checks: whether the view from above shows, which screen is open (0 none, 1 start, 2 New world) */
++extern int Tile_RollScreenOpen(void);
++EMSCRIPTEN_KEEPALIVE int Tile_TestRoll(int which) {
++	if (which == 0) return ovOn;
++	if (which == 1) return Tile_RollScreenOpen();
++	if (which == 2) return Env.CloudsHeight;
++	if (which == 4) return Input.Pressed[CCMOUSE_L];
++	if (which == 5) return Gui.ScreensCount;
++	if (which == 6) return Gui.InputGrab ? 1 : 0;
++	return keepValid;
++}
++EMSCRIPTEN_KEEPALIVE void Tile_TestRollEnter(void) { Tile_RollEnter(); }
++
++static void Roll_MapLoaded(void* obj) {
++	if (ovOn) {
++		ovClouds = Env.CloudsHeight;   /* the new world's own, kept for when the view from above ends */
++		Env_SetCloudsHeight(4096);
++		Gui.HideHotbar = true; Gui.HideCrosshair = true;   /* a world opening shows them again (Gui's reset) */
++	}
++	if (rollStartWanted) {
++		rollStartWanted = false;
++		Tile_OverviewSet(true);
++		RollStartScreen_Show();
++	}
++	Tile_RollDo(7, 0);
++}
++void Tile_RollInit(void) {
++	Event_Register_(&WorldEvents.MapLoaded, NULL, Roll_MapLoaded);
 +}
 +#endif
 diff --git a/src/webclient/Window_Web.c b/src/webclient/Window_Web.c

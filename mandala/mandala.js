@@ -1018,5 +1018,36 @@ export function roll(recipe) {
   return { recipe: world.recipe, title: title(world.recipe), cw: gzip(nbt), blocks: world.blocks, spawn: world.spawn, settings: world.settings };
 }
 
+// ---- where "Walk in" puts the player (stage 3, S3-4; not part of the world: roll() and every world's bytes are
+// untouched, so this can change without a new version). Takes roll()'s (or build()'s) result; gives a place in
+// ClassiCube's units: x, y (the feet), z in blocks, yaw and pitch in degrees (yaw 0 north, 90 east; pitch below 0
+// looks up). Rivers: on dry ground just inside the ring path, on the arm nearest the south, facing the centre, so
+// the valley, its river and the mountain's falls lie ahead (owner, Dec 8: spot B on mandala-s3-arrival-r1.png).
+// Every other family: the world's own spawn (the ring path at the south, facing the centre), which is open.
+export function arrival(rolled) {
+  const r = normalise(rolled.recipe), sp = rolled.spawn;
+  const own = { x: sp.x + 0.5, y: sp.y, z: sp.z + 0.5, yaw: 0, pitch: 0 };
+  if (r.choices.family !== 'rivers') return own;
+  const n = r.choices.points, S = TURN / n, i = Math.floor((QTR + S / 2 - 1) / S);  // nearest the south (a tie: east of it)
+  const a = i * S, b = rolled.blocks;
+  const at = (x, y, z) => b[(y * L + z) * W + x];
+  const wet = (v) => v === 8 || v === B.WATER || v === B.ICE || v === B.FALL;
+  const open = (v) => v === B.AIR || v === B.SNOW;   // snow is a thin layer, walked through
+  const tryAt = (along) => {
+    const x = (2 * along * cosT(a) + 255 * 16384) >> 15, z = (2 * along * sinT(a) + 255 * 16384) >> 15;
+    let y = H - 1; while (y > 0 && open(at(x, y, z))) y--;
+    const top = at(x, y, z);
+    if (wet(top) || top === B.LEAVES || top === B.LOG || y + 3 >= H) return null;
+    if (!open(at(x, y + 1, z)) || !open(at(x, y + 2, z))) return null;
+    return { x: x + 0.5, y: y + 1, z: z + 0.5, yaw: (idiv(a * 360, TURN) + 270) % 360, pitch: -8 };
+  };
+  for (let d = 0; d <= 40; d++) {                                // from 20 blocks inside the ring: out to the ring, then in
+    const along = d <= 14 ? RIM - 20 + d : RIM - 20 - (d - 14);
+    const got = tryAt(along);
+    if (got) return got;
+  }
+  return own;
+}
+
 // For the checks: the folded place of a column.
 export const _test = { place, iatan2, isqrt, cosT, sinT, TURN, G, RIM, rivers: FAMILY_DRAW.rivers };
