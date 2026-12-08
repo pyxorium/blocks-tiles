@@ -64,7 +64,8 @@ test('the file is a ClassicWorld .cw the game can read: gzip, sizes, blocks, spa
     assert.equal(w.UUID.length, 16);
     assert.ok(w.Spawn.X >= 0 && w.Spawn.X < 256 && w.Spawn.Z >= 0 && w.Spawn.Z < 256 && w.Spawn.Y > 1 && w.Spawn.Y < 64);
     assert.equal(w.BlockArray[(0 * 256 + 10) * 256 + 10], 7, 'bedrock at the bottom');
-    assert.ok(w.BlockArray.every((b) => b <= 65), f + ': only ClassiCube\'s own blocks (0 to 65), so plain ClassiCube opens it');
+    const own = new Set(Object.values((w.Metadata.CPE.BlockDefinitions) || {}).map((d) => d.ID2));
+    assert.ok(w.BlockArray.every((b) => b <= 65 || own.has(b)), f + ': only ClassiCube\'s own blocks (0 to 65) or blocks the file defines, so plain ClassiCube opens it');
     const env = w.Metadata.CPE.EnvColors;
     for (const k of ['Sky', 'Fog', 'Cloud', 'Sunlight', 'Ambient']) assert.ok(env[k] && 'R' in env[k], k);
     assert.equal(w.Metadata.CPE.EnvMapAspect.EdgeHeight, _test.G);
@@ -82,16 +83,18 @@ function sameUnder(bl, map) {
   return true;
 }
 
-test('every family is exactly mirror-symmetric (east-west and north-south)', () => {
-  for (const f of Object.keys(FAMILIES)) for (const p of FAMILIES[f].points) {
+const EXACT = Object.keys(FAMILIES).filter((f) => f !== 'rivers');   // Rivers' symmetry is in its plan, not its blocks
+
+test('every family but Rivers is exactly mirror-symmetric (east-west and north-south)', () => {
+  for (const f of EXACT) for (const p of FAMILIES[f].points) {
     const { blocks } = build({ seed: 901, choices: { family: f, points: p, palette: 'jade' } });
     assert.equal(sameUnder(blocks, (x, z) => [255 - x, z]), true, `${f} ${p}: east-west`);
     assert.equal(sameUnder(blocks, (x, z) => [x, 255 - z]), true, `${f} ${p}: north-south`);
   }
 });
 
-test('4 and 8 points: a quarter turn gives exactly the same world', () => {
-  for (const f of Object.keys(FAMILIES)) for (const p of FAMILIES[f].points.filter((n) => n % 4 === 0)) {
+test('4 and 8 points: a quarter turn gives exactly the same world (all but Rivers)', () => {
+  for (const f of EXACT) for (const p of FAMILIES[f].points.filter((n) => n % 4 === 0)) {
     const { blocks } = build({ seed: 4417, choices: { family: f, points: p, palette: 'desert' } });
     assert.equal(sameUnder(blocks, (x, z) => [255 - z, x]), true, `${f} ${p}`);
   }
@@ -154,4 +157,120 @@ test('quick enough to roll on a phone (here: under 1.5 s each)', () => {
     const ms = Number(process.hrtime.bigint() - t) / 1e6;
     assert.ok(ms < 1500, `${f}: ${ms.toFixed(0)} ms`);
   }
+});
+
+// ---- Rivers ----
+function riverWorld(seed, points, palette) {
+  const r = roll({ seed, choices: { family: 'rivers', points, palette } });
+  return { r, k: r.settings, water: PALETTES[palette].water };
+}
+function armXZ(i, n, along, across) {           // half-blocks along and across arm i → a column
+  const { cosT, sinT } = _test; const a = i * 3072 / n;
+  const u = (along * cosT(a) - across * sinT(a)) >> 14, v = (along * sinT(a) + across * cosT(a)) >> 14;
+  return [Math.round((u + 255) / 2), Math.round((v + 255) / 2)];
+}
+const isWater = (b, water) => b === water || b === 80;     // the river's water, or its falls
+const wet = (bl, x, z, water) => { for (let y = 63; y > 0; y--) { const b = at(bl, x, y, z); if (isWater(b, water)) return true; if (b !== 0 && b !== 53) return false; } return false; };
+
+test('Rivers: the rivers leave the centre at even angles and never run dry on the way to their lakes', () => {
+  for (const [seed, n, pal] of [[4417, 4, 'jade'], [901, 6, 'desert'], [2026, 8, 'snow'], [77, 6, 'sunset']]) {
+    const { r, k, water } = riverWorld(seed, n, pal);
+    for (let i = 0; i < n; i++) {
+      // on the mountain the river runs straight down its arm
+      for (let along = (k.lakeR + 2) * 2; along < (k.mountain - 1) * 2; along += 4) {
+        const [x, z] = armXZ(i, n, along, 0);
+        assert.ok(wet(r.blocks, x, z, water), `seed ${seed}, ${n} rivers: river ${i} dry on the mountain at ${along / 2} blocks`);
+      }
+      // further out it wanders, but there is always water across its arm, all the way to its lake
+      for (let along = k.mountain * 2; along <= k.rivers[i].lakeAt * 2; along += 4) {
+        let found = false;
+        for (let across = -60; across <= 60 && !found; across += 1) { const [x, z] = armXZ(i, n, along, across); found = wet(r.blocks, x, z, water); }
+        assert.ok(found, `seed ${seed}, ${n} rivers: river ${i} dry at ${along / 2} blocks`);
+      }
+    }
+  }
+});
+
+test('Rivers: the water joins up from the crater lake, down every waterfall, through every basin, to every river\'s lake', () => {
+  for (const [seed, n, pal] of [[4417, 4, 'jade'], [901, 6, 'snow'], [2026, 8, 'sunset'], [4417, 8, 'desert'], [1234, 6, 'jade']]) {
+    const { r, k, water } = riverWorld(seed, n, pal);
+    const bl = r.blocks, seen = new Uint8Array(bl.length), idx = (x, y, z) => (y * 256 + z) * 256 + x;
+    let y0 = 63; while (y0 > 0 && !isWater(at(bl, 128, y0, 128), water)) y0--;
+    assert.ok(y0 > 40, 'a crater lake high on the mountain');
+    const stack = [[128, y0, 128]]; seen[idx(128, y0, 128)] = 1;
+    while (stack.length) {
+      const [x, y, z] = stack.pop();
+      for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+        const X = x + dx, Y = y + dy, Z = z + dz;
+        if (X < 0 || X > 255 || Z < 0 || Z > 255 || Y < 0 || Y > 63) continue;
+        const j = idx(X, Y, Z); if (seen[j] || !isWater(bl[j], water)) continue;
+        seen[j] = 1; stack.push([X, Y, Z]);
+      }
+    }
+    const R = _test.rivers;
+    for (let i = 0; i < n; i++) {
+      const joined = (at) => { const [x, z] = armXZ(i, n, at * 2, R.centre(k, i, at * 2, n)); for (let y = 20; y < 30; y++) if (seen[idx(x, y, z)]) return true; return false; };
+      assert.ok(joined(k.rivers[i].lakeAt), `seed ${seed}, ${n} rivers: river ${i}'s lake isn't joined to the crater lake`);
+      for (const b of k.rivers[i].basins) assert.ok(joined(b.at), `seed ${seed}, ${n} rivers: river ${i}'s basin at ${b.at} blocks isn't joined`);
+    }
+  }
+});
+
+test('Rivers: each wedge\'s landscape follows the spread the seed chose (echo, alternate or mixed)', () => {
+  for (let seed = 1; seed <= 40; seed++) for (const n of [4, 6, 8]) {
+    const k = build({ seed, choices: { family: 'rivers', points: n, palette: 'sunset' } }).settings;
+    assert.equal(k.wedges.length, n);
+    if (k.mode === 'echo') assert.equal(new Set(k.wedges).size, 1);
+    if (k.mode === 'alternate') for (let j = 0; j < n; j++) assert.equal(k.wedges[j], k.wedges[j % 2]);
+  }
+});
+
+test('the water stays put in ClassiCube: no water block has air beside or below it (its physics would spread it)', () => {
+  for (const f of Object.keys(FAMILIES)) for (const n of FAMILIES[f].points) for (const [seed, pal] of [[4417, 'jade'], [901, 'desert'], [2026, 'sunset']]) {
+    const bl = build({ seed, choices: { family: f, points: n, palette: pal } }).blocks;
+    const get = (x, y, z) => (x < 0 || x > 255 || z < 0 || z > 255 || y < 0) ? 7 : bl[(y * 256 + z) * 256 + x];
+    let leaks = 0, first = '';
+    for (let y = 1; y < 64; y++) for (let z = 0; z < 256; z++) for (let x = 0; x < 256; x++) {
+      const b = bl[(y * 256 + z) * 256 + x]; if (b !== 8 && b !== 9) continue;
+      for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0]]) if (get(x + dx, y + dy, z + dz) === 0) { leaks++; first = first || `${x},${y},${z}`; }
+    }
+    assert.equal(leaks, 0, `${f} ${n} ${pal} seed ${seed}: water beside air at ${first}`);
+  }
+});
+
+test('Rivers: the falls are the world\'s own block (water\'s look, swum through, no physics), defined in the file', () => {
+  const r = roll({ seed: 4417, choices: { family: 'rivers', points: 6, palette: 'jade' } });
+  const w = readNBT(zlib.gunzipSync(Buffer.from(r.cw))).root;
+  const d = w.Metadata.CPE.BlockDefinitions.Block0050;
+  assert.ok(d, 'Block0050 defined');
+  assert.equal(d.ID2, 80); assert.equal(d.Name, 'Waterfall'); assert.equal(d.CollideType, 5); assert.equal(d.BlockDraw, 3); assert.equal(d.Shape, 16);
+  assert.deepEqual(Array.from(d.Textures.subarray(0, 6)), [14, 14, 14, 14, 14, 14]);
+  assert.ok(w.BlockArray.includes(80), 'and used');
+  // snow's rivers are ice, falls too: nothing to define; the other families define nothing
+  const snow = readNBT(zlib.gunzipSync(Buffer.from(roll({ seed: 4417, choices: { family: 'rivers', points: 6, palette: 'snow' } }).cw))).root;
+  assert.equal(snow.Metadata.CPE.BlockDefinitions, undefined);
+  const garden = readNBT(zlib.gunzipSync(Buffer.from(roll({ seed: 4417, choices: { family: 'garden', points: 6, palette: 'jade' } }).cw))).root;
+  assert.equal(garden.Metadata.CPE.BlockDefinitions, undefined);
+});
+
+test('Rivers: each river goes its own way: lengths, end lakes and basins vary, and rivers never meet', () => {
+  let worldsWithBasins = 0, worldsVaried = 0, all = 0;
+  const R = _test.rivers;
+  for (let seed = 1; seed <= 30; seed++) for (const n of [4, 6, 8]) {
+    const k = build({ seed, choices: { family: 'rivers', points: n, palette: 'desert' } }).settings;
+    all++;
+    if (k.rivers.some((rv) => rv.basins.length)) worldsWithBasins++;
+    if (new Set(k.rivers.map((rv) => rv.lakeAt)).size > 1 && new Set(k.rivers.map((rv) => rv.endLake)).size > 1) worldsVaried++;
+    for (const rv of k.rivers) {
+      assert.ok(rv.lakeAt + rv.endLake <= 108, 'the end lake stays inside the ring');
+      assert.ok(rv.drops.every((d) => rv.basins.every((b) => d <= b.at - b.r - 7 || d >= b.at + b.r + 7)), 'no step inside a basin');
+    }
+    // the widest bend stays well inside the gap to the next arm (under 60% of the half-gap)
+    for (let i = 0; i < n; i++) for (let along = 0; along <= 216; along += 8) {
+      const halfGap = Math.floor(along * (n === 8 ? 38 : n === 6 ? 50 : 70) / 100);
+      assert.ok(Math.abs(R.centre(k, i, along, n)) <= halfGap * 0.6 + 1, `seed ${seed}, ${n}: river ${i} bends too far at ${along / 2} blocks`);
+    }
+  }
+  assert.ok(worldsWithBasins > all / 2, `basins in ${worldsWithBasins} of ${all} worlds`);
+  assert.ok(worldsVaried > all * 0.9, `lengths and lakes vary in ${worldsVaried} of ${all} worlds`);
 });

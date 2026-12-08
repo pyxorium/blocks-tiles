@@ -13,7 +13,8 @@
 // close as the square grid allows (small stair-steps on some edges).
 //
 // Geometry, gardens and architecture only (MB3): terraces to a central pavilion, a petal garden with
-// water channels, a sunken amphitheatre, a star fort, a lotus pond.
+// water channels, a sunken amphitheatre, a star fort, a lotus pond; and Rivers, a vanilla-looking land whose
+// plan is symmetric (a mountain, rivers at even angles) while its ground is its own in every wedge.
 //
 // Blocks: ClassiCube's own (classic and CPE, ids 0 to 65), so a world opens in plain ClassiCube too.
 // Coordinates: x east, z south, y up; the block array is [y][z][x], as ClassiCube stores it.
@@ -34,8 +35,19 @@ const B = {
   DANDELION: 37, ROSE: 38, GOLD: 41, IRON: 42, DSLAB: 43, SLAB: 44, BRICK: 45, MOSSY: 48, OBSIDIAN: 49,
   SANDSTONE: 52, SNOW: 53, LIGHT_PINK: 55, FOREST: 56, BROWN: 57, DEEP_BLUE: 58, TURQUOISE: 59,
   ICE: 60, CERAMIC: 61, PILLAR: 63, CRATE: 64, STONE_BRICK: 65,
+  FALL: 80,   // Rivers' falling water: defined in the world's own file (see WATERFALL below)
 };
 export const BLOCKS = B;
+
+// ClassiCube's physics makes water spread into any air beside or below it, even still water (on its random
+// ticks), so a waterfall of water blocks would flood the mountain. Rivers' falls are a block of the world's
+// own instead: water's look (texture 14), swum through like water, but with no physics, so it stays put.
+// The definition travels in the .cw file (CPE BlockDefinitions, as ClassiCube writes them), so the world
+// opens the same in Mandala Blocks, Thunderbird Blocks and plain ClassiCube.
+const WATERFALL = {
+  id: B.FALL, name: 'Waterfall', collide: 5 /* water */, speed: 1, textures: [14, 14, 14, 14, 14, 14],
+  transmitsLight: 1, walkSound: 0, fullBright: 0, shape: 16, draw: 3 /* translucent */, fog: [10, 5, 5, 51],
+};
 
 // ---- palettes: the blocks a world is built from, and its sky, fog, sunlight and shadow ----
 // Roles: ground (open land), under (below it), floor and floor2 (paving), path, wall, cap (wall tops),
@@ -83,6 +95,7 @@ export const FAMILIES = {
   amphitheatre: { label: 'Amphitheatre',  points: [6, 8, 12] },
   starfort:     { label: 'Star fort',     points: [4, 6, 8] },
   lotus:        { label: 'Lotus pond',    points: [6, 8, 12] },
+  rivers:       { label: 'Rivers',        points: [4, 6, 8] },
 };
 
 // The table MB6's "New world" screen draws its buttons from.
@@ -190,14 +203,29 @@ function hash(...ks) {
   for (const k of ks) { h = Math.imul(h ^ (k | 0), 0x01000193); h ^= h >>> 13; h = Math.imul(h, 0x5BD1E995); h ^= h >>> 15; }
   return h >>> 0;
 }
+// Smooth noise in whole numbers (for Rivers): a hashed value at each corner of a grid of `cell` blocks,
+// blended with a whole-number smoothstep; 0..1023.
+function smooth(t, cell) { const u = idiv(t * 1024, cell); return idiv(u * u * (3072 - 2 * u), 1048576); }
+function noise2(s, x, z, cell) {
+  const i = Math.floor(x / cell), j = Math.floor(z / cell);
+  const u = smooth(x - i * cell, cell), v = smooth(z - j * cell, cell);
+  const a = hash(s, i, j) & 1023, b = hash(s, i + 1, j) & 1023, c = hash(s, i, j + 1) & 1023, d = hash(s, i + 1, j + 1) & 1023;
+  const top = a * (1024 - u) + b * u, bot = c * (1024 - u) + d * u;
+  return (top * (1024 - v) + bot * v) >> 20;
+}
+function fbm(s, x, z, cell) {   // three octaves
+  return idiv(noise2(s, x, z, cell) * 4 + noise2(s + 1, x, z, cell >> 1) * 2 + noise2(s + 2, x, z, cell >> 2), 7);
+}
 function strHash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0; return h; }
 
 // ---- the world being built ----
 function makeWorld() {
   const blocks = new Uint8Array(W * H * L);
   const idx = (x, y, z) => (y * L + z) * W + x;
+  const defs = [];
   return {
-    blocks,
+    blocks, defs,
+    uses(def) { if (!defs.includes(def)) defs.push(def); },
     set(x, y, z, b) { if (y >= 0 && y < H) blocks[idx(x, y, z)] = b; },
     get(x, y, z) { return (y >= 0 && y < H) ? blocks[idx(x, y, z)] : 0; },
     // a column of land: bedrock, stone, the under block, and `top` as its top block at y = h - 1
@@ -558,6 +586,246 @@ const FAMILY_DRAW = {
       if (hash(seed, q.A >> 2, q.C >> 2) % 100 < k.pads && ((q.A >> 1) & 1) && ((q.C >> 1) & 1)) w.set(x, G - 1, z, p.hedge);
     },
   },
+
+  // Rivers: a vanilla-looking land with a symmetric plan. A mountain in the middle holds a crater lake;
+  // rivers leave it at even angles, down waterfalls, then each goes its own way: wandering in long bends,
+  // widening, some through a pool or basin, stepping down to a lake of its own size at its own distance.
+  // Between them, a landscape per wedge (forest, dunes, canyon, hills, meadow), spread out by the seed: all
+  // alike (echo), two taking turns (alternate) or each its own (mixed), with pockets and slivers of another
+  // landscape inside each. The plan is symmetric; the ground is noise in world coordinates, so every wedge
+  // and every river is its own.
+  rivers: {
+    roll(R, points, palette) {
+      const weights = {   // how often each landscape comes up in each palette
+        desert: { dunes: 4, canyon: 4, hills: 1, meadow: 1, forest: 0 },
+        jade: { forest: 4, meadow: 3, hills: 3, canyon: 1, dunes: 0 },
+        snow: { forest: 4, hills: 4, meadow: 1, canyon: 1, dunes: 0 },
+        sunset: { forest: 2, meadow: 2, hills: 2, canyon: 2, dunes: 2 },
+      }[palette];
+      const bag = []; for (const kind of ['forest', 'dunes', 'canyon', 'hills', 'meadow']) for (let i = 0; i < weights[kind]; i++) bag.push(kind);
+      const other = (not) => { let kind = R.pick(bag); for (let t = 0; t < 12 && kind === not; t++) kind = R.pick(bag); return kind; };
+      const mode = R.pick(['echo', 'alternate', 'alternate', 'mixed', 'mixed']);
+      const first = R.pick(bag), second = other(first);
+      const wedges = [], pockets = [];
+      for (let j = 0; j < points; j++) {
+        if (mode === 'echo') wedges.push(first);
+        else if (mode === 'alternate') wedges.push(j % 2 ? second : first);
+        else { let kind = R.pick(bag); for (let t = 0; t < 8 && (kind === wedges[j - 1] || (j === points - 1 && kind === wedges[0])); t++) kind = R.pick(bag); wedges.push(kind); }
+      }
+      for (let j = 0; j < points; j++) pockets.push(R.chance(1, 3) ? 'canyon' : other(wedges[j]));   // what shows through in pockets
+      const peak = R.int(53, 57), mountain = R.int(30, 36), lakeR = R.int(5, 7);
+      // each river its own: length, end lake, pools on the way, and the one-block steps placed around them
+      const rivers = [];
+      // how wide a lake or basin may be at a distance out, so that, with the river's widest bend, it stays
+      // clear of the line half-way to the next arm (sin of half the gap, less the bend's share, less 3 blocks)
+      const room = (at) => idiv(at * ((points === 8 ? 38 : points === 6 ? 50 : 70) - (points === 8 ? 22 : points === 6 ? 28 : 36)), 100) - 3;
+      for (let i = 0; i < points; i++) {
+        let endLake = R.int(5, 14);
+        const lakeAt = Math.min(108 - endLake, R.int(mountain + 26, 100));      // the end lake's middle, blocks out
+        endLake = Math.max(4, Math.min(endLake, room(lakeAt)));
+        const start = mountain + 8, stop = lakeAt - endLake - 8;                  // where steps and basins may go
+        const basins = [];
+        const nb = stop - start > 40 ? R.pick([0, 1, 1, 2]) : stop - start > 24 ? R.pick([0, 1]) : 0;
+        for (let b = 0; b < nb; b++) {
+          let r = R.int(4, 9);
+          const lo = start + r + 6, hi = stop - r - 6;
+          if (hi <= lo) continue;
+          const at = lo + idiv((hi - lo) * (b * 2 + 1), nb * 2) + R.int(-4, 4);
+          r = Math.max(3, Math.min(r, room(at)));
+          if (basins.every((o) => Math.abs(o.at - at) > o.r + r + 14)) basins.push({ at, r });
+        }
+        // three steps of one block (27 down to 24), evenly spaced, moved clear of any basin
+        const drops = [];
+        for (let d = 1; d <= 3; d++) {
+          let at = start + idiv((stop - start) * d, 4);
+          for (const b of basins) if (at > b.at - b.r - 7 && at < b.at + b.r + 7) at = b.at + b.r + 7 <= stop ? b.at + b.r + 7 : b.at - b.r - 7;
+          drops.push(Math.max(start, Math.min(stop, at)));
+        }
+        drops.sort((a, b) => a - b);
+        const clear = (at) => basins.every((b) => at <= b.at - b.r - 7 || at >= b.at + b.r + 7);
+        for (let d = 1; d < 3; d++) {   // spread out where they bunched, never into a basin
+          let at = drops[d - 1] + 6;
+          for (const b of basins) if (!clear(at) && at < b.at + b.r + 7) at = b.at + b.r + 7;
+          if (drops[d] < drops[d - 1] + 6 && at <= stop && clear(at)) drops[d] = at;
+        }
+        rivers.push({ lakeAt, endLake, basins, drops });
+      }
+      const wanderMax = points === 8 ? 22 : points === 6 ? 30 : 38;        // the widest bend (half-blocks), before the cap
+      return {
+        mode, wedges, pockets, peak, mountain, lakeR, cascades: R.int(4, 6), rivers,
+        wander: Math.min(wanderMax, R.int(14, 26) * 2), noise: R.next() & 0x7fffffff,
+      };
+    },
+    // the river's frame: which arm a column belongs to, how far along it and across it (half-blocks)
+    frame(x, z, n) {
+      const u = 2 * x - 255, v = 2 * z - 255;
+      const r = isqrt(u * u + v * v), a = iatan2(v, u), S = TURN / n;
+      const i = Math.floor((a + S / 2) / S) % n;
+      let d = a - i * S; if (d > TURN / 2) d -= TURN;
+      return { r, a, i, sector: Math.floor(a / S), along: (r * cosT(d)) >> 14, across: (r * sinT(d)) >> 14 };
+    },
+    // where a river's middle runs, across its arm (half-blocks): long bends with a little detail on them,
+    // none near the mountain, and never more than a share of the gap to the next arm (so rivers never meet)
+    centre(k, i, along, n) {
+      const s = k.noise + 101 * i;
+      const wob = idiv((noise2(s, along, 1000 + i * 97, 110) - 512) * 3 + (noise2(s + 7, along, 2000 + i * 31, 40) - 512), 4);
+      const ramp = Math.min(1024, Math.max(0, (along - k.mountain * 2) * 1024 / 70));
+      const cap = idiv(along * (n === 8 ? 22 : n === 6 ? 28 : 36), 100);
+      return idiv(wob * Math.min(k.wander, cap) * ramp, 512 * 1024);
+    },
+    // the water's surface (y of the first air above it) along river i: the crater lake, the cascades down the
+    // mountain, then three one-block steps (placed clear of its basins) down to 24 before its end lake
+    surface(k, i, along) {
+      const top = k.peak - 4, foot = 27;
+      if (along <= k.lakeR * 2) return top;
+      if (along < k.mountain * 2) {
+        const len = idiv((k.mountain - k.lakeR) * 2, k.cascades), drop = Math.ceil((top - foot) / k.cascades);
+        return Math.max(foot, top - drop * (idiv(along - k.lakeR * 2, len) + 1));
+      }
+      let level = foot;
+      for (const d of k.rivers[i].drops) if (along >= d * 2) level--;
+      return level;
+    },
+    // the land of a landscape, before the rivers cut it (y of the first air above the ground) and its top block
+    land(kind, x, z, k, p) {
+      const s = k.noise;
+      switch (kind) {
+        case 'hills': { const h = 29 + idiv(fbm(s + 1, x, z, 44) * 21, 1024); return { h, top: h > 42 ? B.STONE : p.ground }; }
+        case 'forest': { const h = 29 + idiv(fbm(s + 2, x, z, 30) * 9, 1024); return { h, top: p.ground }; }
+        case 'meadow': { const h = 28 + idiv(fbm(s + 3, x, z, 48) * 6, 1024); return { h, top: p.ground }; }
+        case 'dunes': {
+          const ridge = 512 - Math.abs(noise2(s + 4, x, z, 18) - 512);           // sharp crests
+          return { h: 28 + idiv(ridge * 7, 512) + idiv(noise2(s + 5, x, z, 50) * 3, 1024), top: B.SAND };
+        }
+        default: {   // canyon: a plateau cut by winding gorges
+          const c = Math.abs(noise2(s + 6, x, z, 34) - 512);
+          const plateau = 37 + idiv(noise2(s + 7, x, z, 24) * 4, 1024);
+          if (c < 50) return { h: 29, top: B.SAND, gorge: true };
+          if (c < 110) return { h: 29 + idiv((c - 50) * (plateau - 29), 60), top: p.under, gorge: true };
+          return { h: plateau, top: p.ground === B.SAND ? B.SANDSTONE : p.ground };
+        }
+      }
+    },
+    // a wedge's landscape with its pockets: where the pocket noise runs high, the wedge's pocket landscape
+    // shows through, blended over a few blocks at the edge
+    ground(f, x, z, k, p, n) {
+      // the wedge: which side of the nearest river (not of the straight arm), so landscapes meet at the water;
+      // past the river's end lake, where no water divides them, the two sides blend over 8 blocks
+      const sd = f.across - this.centre(k, f.i, f.along, n);
+      const side = sd >= 0 ? f.i : (f.i + n - 1) % n;
+      const rv = k.rivers[f.i];
+      if (f.along > (rv.lakeAt + rv.endLake) * 2 && sd > -16 && sd < 16) {
+        const a = this.wedgeGround(f.i, x, z, k, p), c = this.wedgeGround((f.i + n - 1) % n, x, z, k, p);
+        const t = (sd + 16) * 1024 / 32;
+        const h = c.h + idiv((a.h - c.h) * t, 1024);
+        return sd >= 0 ? { ...a, h } : { ...c, h };
+      }
+      return this.wedgeGround(side, x, z, k, p);
+    },
+    wedgeGround(side, x, z, k, p) {
+      const main = k.wedges[side], alt = k.pockets[side];
+      const pn = noise2(k.noise + 20, x, z, 38);
+      const t = Math.max(0, Math.min(1024, (pn - 640) * 1024 / 100));
+      const A = this.land(main, x, z, k, p);
+      if (t === 0) return { ...A, kind: main };
+      const P = this.land(alt, x, z, k, p);
+      const h = A.h + idiv((P.h - A.h) * t, 1024);
+      return t >= 512 ? { ...P, h, kind: alt } : { ...A, h, kind: main };
+    },
+    draw(w, x, z, p, q, k, seed, n) {
+      const f = this.frame(x, z, n);
+      const rb = idiv(f.r, 2);                                        // blocks from the centre
+      if (rb >= RIM) { plainGround(w, x, z, p); return; }
+      if (ringPath(w, x, z, p, q)) return;
+      const Lg = this.ground(f, x, z, k, p, n);
+      const kind = Lg.kind;
+      let h = Lg.h, top = Lg.top;
+      // the mountain rises over the land; a crater lake at its top
+      const M = k.mountain * 2;
+      if (f.r < M) {
+        const rough = idiv(noise2(k.noise + 8, x, z, 9) * 4, 1024) - 2;
+        const mh = h + idiv((k.peak - h) * (M * M - f.r * f.r), M * M) + rough;
+        if (mh > h) { h = Math.min(62, mh); top = h > 46 ? B.STONE : h > 42 ? B.GRAVEL : p.ground; }
+      }
+      // ease down to the plain ground before the ring
+      if (rb > 104) h = h + idiv((G - h) * (rb - 104), 8);
+      if (rb >= 112) { h = G; top = p.ground; }
+      // the nearest arm's river: its middle wandering, wider further out, its basins and its end lake
+      const rv = k.rivers[f.i], along = f.along, mid = this.centre(k, f.i, along, n);
+      const dist = Math.abs(f.across - mid);
+      const half = 3 + idiv(Math.max(0, along - M), 16);              // half-width, half-blocks
+      const level = this.surface(k, f.i, along);
+      const roundEdge = (at, r) => isqrt((along - at * 2) ** 2 + (f.across - this.centre(k, f.i, at * 2, n)) ** 2) - r * 2;
+      const lakeEdge = roundEdge(rv.lakeAt, rv.endLake);
+      let basinEdge = 1 << 20; for (const b of rv.basins) basinEdge = Math.min(basinEdge, roundEdge(b.at, b.r));
+      const crater = f.r < k.lakeR * 2;
+      const channel = dist <= half && along > 0 && along <= rv.lakeAt * 2;
+      const wide = lakeEdge < 0 || basinEdge < 0;
+      if (channel || wide || crater) {
+        // a waterfall where the river drops: the pool's water reaches down to the next pool's bed
+        const next = this.surface(k, f.i, along + 4);   // two blocks on: rounding can put a lower pool beside this one
+        const falls = next < level && !wide && (!crater || dist <= half);
+        const bed = falls ? next - 2 : level - (crater || wide ? 3 : 2);
+        w.land(x, z, bed, along < M ? B.STONE : B.GRAVEL, B.STONE);
+        if (falls) {   // falling water that stays put
+          const fall = p.water === B.ICE ? B.ICE : B.FALL;
+          w.fill(x, z, bed, level - 1, fall);
+          if (fall === B.FALL) w.uses(WATERFALL);
+        } else w.fill(x, z, bed, level - 1, p.water);
+        return;
+      }
+      // banks: never lower than the water beside them (this pool or the one just upstream); gorges in the
+      // mountain, gentle slopes outside
+      const bankD = Math.min(along <= rv.lakeAt * 2 ? dist - half : 1 << 20, lakeEdge, basinEdge);
+      const near = this.surface(k, f.i, Math.max(0, along - 6));
+      const slope = along < M ? 3 : Lg.gorge ? 2 : 1;
+      if (bankD < 24 && h < near + 1) h = near + 1;
+      if (bankD < 24 && along > 0) h = Math.min(h, near + 1 + idiv(bankD * slope, 2));
+      if (h < near + 1 && bankD < 4) h = near + 1;
+      if (bankD < 3 && top === p.ground && along >= M) top = (kind === 'dunes' || p.ground === B.SAND) ? B.SAND : B.GRAVEL;
+      // canyon walls in bands
+      if (Lg.gorge && h > 30 && top !== B.SAND) top = [p.under, p.wall, B.STONE][h % 3];
+      w.land(x, z, h, top, top === B.SAND ? B.SANDSTONE : p.under === B.SANDSTONE ? B.SANDSTONE : B.DIRT);
+      if (p.cover && top !== B.SAND) w.set(x, h, z, p.cover);
+      else if ((kind === 'meadow' || kind === 'forest' || kind === 'hills') && top === p.ground && rb < 104 && bankD > 2) {
+        const hh = hash(seed, x, z) % 1000;
+        if (hh < (kind === 'meadow' ? 60 : 12) && p.plantA) w.set(x, h, z, hh % 2 ? p.plantA : p.plantB || p.plantA);
+      }
+    },
+    // trees, after the land: one chance in each 6 x 6 cell, jittered, on open ground away from the water
+    after(w, p, k, seed, n) {
+      const chance = { forest: 80, meadow: 12, hills: 22, dunes: 0, canyon: 6 };
+      for (let cz = 0; cz < L; cz += 6) for (let cx = 0; cx < W; cx += 6) {
+        const hv = hash(seed, cx, cz, 0x7EE);
+        const x = cx + (hv % 6), z = cz + ((hv >>> 8) % 6);
+        const f = this.frame(x, z, n);
+        if (idiv(f.r, 2) > 102 || f.r < k.mountain * 2 + 6) continue;
+        if (((hv >>> 16) % 100) >= chance[this.ground(f, x, z, k, p, n).kind]) continue;
+        let y = H - 2; while (y > 1 && w.get(x, y - 1, z) === 0) y--;
+        const ground = w.get(x, y - 1, z);
+        if (ground === p.cover && p.cover) { y--; }
+        const below = w.get(x, y - 1, z);
+        if (below !== p.ground || y > 50) continue;
+        let wet = false;
+        for (let dz = -3; dz <= 3 && !wet; dz++) for (let dx = -3; dx <= 3; dx++) { const b = w.get(x + dx, y - 1, z + dz); if (b === p.water || b === B.WATER || b === B.FALL) { wet = true; break; } }
+        if (wet) continue;
+        const tall = 4 + ((hv >>> 24) % 3);
+        if (w.get(x, y, z) !== 0 && w.get(x, y, z) !== p.cover && !(w.get(x, y, z) === p.plantA || w.get(x, y, z) === p.plantB)) continue;
+        for (let t = 0; t < tall; t++) w.set(x, y + t, z, B.LOG);
+        for (let dy = tall - 2; dy <= tall + 1; dy++) {
+          const rad = dy >= tall ? 1 : 2;
+          for (let dz = -rad; dz <= rad; dz++) for (let dx = -rad; dx <= rad; dx++) {
+            if (Math.abs(dx) === rad && Math.abs(dz) === rad && rad === 2) continue;
+            const xx = x + dx, zz = z + dz;
+            if (xx < 0 || xx >= W || zz < 0 || zz >= L) continue;
+            const cur = w.get(xx, y + dy, zz);
+            if (cur === 0 || cur === p.cover) w.set(xx, y + dy, zz, p.hedge);
+          }
+        }
+        if (p.cover) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (w.get(x + dx, y + tall + 2, z + dz) === 0) w.set(x + dx, y + tall + 2, z + dz, p.cover);
+      }
+    },
+  },
 };
 
 // ---- checking a recipe ----
@@ -581,19 +849,20 @@ export function build(recipe) {
   const { family, points, palette } = r.choices;
   const p = PALETTES[palette];
   const fam = FAMILY_DRAW[family];
-  const k = fam.roll(rng(hash(r.seed, strHash(family), points)));
+  const k = fam.roll(rng(hash(r.seed, strHash(family), points)), points, palette);
   const w = makeWorld();
   for (let z = 0; z < L; z++) {
     for (let x = 0; x < W; x++) {
       const q = place(x, z, points);
-      fam.draw(w, x, z, p, q, k, r.seed);
+      fam.draw(w, x, z, p, q, k, r.seed, points);
     }
   }
+  if (fam.after) fam.after(w, p, k, r.seed, points);
   // the spawn: at the south end of the ring path, facing the centre (north)
   const sx = 128, sz = 128 + RIM - 1;
   let sy = H - 2;
   while (sy > 1 && w.get(sx, sy - 1, sz) === 0) sy--;
-  return { recipe: r, blocks: w.blocks, settings: k, spawn: { x: sx, y: sy + 1, z: sz, yaw: 0, pitch: 0 } };
+  return { recipe: r, blocks: w.blocks, defs: w.defs, settings: k, spawn: { x: sx, y: sy + 1, z: sz, yaw: 0, pitch: 0 } };
 }
 
 // ---- writing the ClassicWorld file (as make_soria_moria.py writes Soria Moria's) ----
@@ -656,6 +925,20 @@ export function toNBT(world) {
   nb.short('EdgeBlock', p.edge); nb.short('SideBlock', p.under);
   nb.int('EdgeHeight', G); nb.int('CloudsHeight', 96); nb.float('CloudsSpeed', 0.25); nb.byte('ExpFog', 0);
   nb.close();
+  if (world.defs && world.defs.length) {   // the world's own blocks, written as ClassiCube writes them
+    nb.open('BlockDefinitions');
+    for (const d of world.defs) {
+      nb.open('Block' + d.id.toString(16).toUpperCase().padStart(4, '0'));
+      nb.byte('ID', d.id); nb.short('ID2', d.id); nb.byte('CollideType', d.collide); nb.float('Speed', d.speed);
+      nb.bytes('Textures', Uint8Array.from([...d.textures, 0, 0, 0, 0, 0, 0]));
+      nb.byte('TransmitsLight', d.transmitsLight); nb.byte('WalkSound', d.walkSound); nb.byte('FullBright', d.fullBright);
+      nb.byte('Shape', d.shape); nb.byte('BlockDraw', d.draw);
+      nb.bytes('Fog', Uint8Array.from(d.fog)); nb.bytes('Coords', Uint8Array.from([0, 0, 0, 16, 16, 16]));
+      nb.string('Name', d.name);
+      nb.close();
+    }
+    nb.close();
+  }
   nb.close(); nb.close();
   nb.close();
   return nb.done();
@@ -736,4 +1019,4 @@ export function roll(recipe) {
 }
 
 // For the checks: the folded place of a column.
-export const _test = { place, iatan2, isqrt, cosT, sinT, TURN, G, RIM };
+export const _test = { place, iatan2, isqrt, cosT, sinT, TURN, G, RIM, rivers: FAMILY_DRAW.rivers };

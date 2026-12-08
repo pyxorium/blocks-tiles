@@ -2,7 +2,7 @@
 Usage: python3 -I sheets.py MAPS_DIR OUT_DIR [SHOTS_DIR]
 Writes OUT_DIR/mandala-s1-<family>.png (a row per palette; each point count with two seeds), mandala-s1-rolls.png
 (six seeds of each family), mandala-s1-stairsteps.png (the same corner of 6, 8 and 12 points, enlarged) and, with
-SHOTS_DIR, mandala-s1-air.png."""
+SHOTS_DIR, a sheet of in-game pictures (mandala-s1-air.png, or the file its labels.json names)."""
 import sys, os, json, glob
 from PIL import Image, ImageDraw, ImageFont
 
@@ -15,7 +15,8 @@ BOLD = '/usr/share/fonts/opentype/inter/Inter-Bold.otf'
 f13, f15, f22 = ImageFont.truetype(FONT, 13), ImageFont.truetype(FONT, 15), ImageFont.truetype(BOLD, 22)
 INK, SOFT, PAPER = (34, 38, 46), (100, 108, 120), (246, 244, 239)
 FAMS = {'terraces': ('Terraces', [4, 6, 8]), 'garden': ('Petal garden', [6, 8, 12]), 'amphitheatre': ('Amphitheatre', [6, 8, 12]),
-        'starfort': ('Star fort', [4, 6, 8]), 'lotus': ('Lotus pond', [6, 8, 12])}
+        'starfort': ('Star fort', [4, 6, 8]), 'lotus': ('Lotus pond', [6, 8, 12]),
+        'rivers': ('Rivers', [4, 6, 8])}
 PALS = {'desert': 'Desert stone', 'jade': 'Jade', 'snow': 'Snow', 'sunset': 'Sunset'}
 MAP = lambda f, p, pal, s: Image.open(os.path.join(MAPS, 'maps', f'{f}-{p}-{pal}-{s}.png')).convert('RGB')
 
@@ -44,7 +45,7 @@ for fam, (label, pts) in FAMS.items():
 
 # 2. rolls: six seeds of each family (middle point count, one palette each)
 SEEDS6 = [4417, 901, 2026, 77, 1234, 555]
-FAMPAL = {'terraces': 'desert', 'garden': 'jade', 'amphitheatre': 'sunset', 'starfort': 'snow', 'lotus': 'jade'}
+FAMPAL = {'terraces': 'desert', 'garden': 'jade', 'amphitheatre': 'sunset', 'starfort': 'snow', 'lotus': 'jade', 'rivers': 'jade'}
 im, d, L0, T0, g = sheet('Six rolls of each family', 'The same family, points and palette; only the seed changes (sizes, rings, beds, moats, the centrepiece).',
                          6, len(FAMS), (256, 256), left=150)
 for r, (fam, (label, pts)) in enumerate(FAMS.items()):
@@ -69,16 +70,29 @@ for r, (fam, pal) in enumerate([('garden', 'jade'), ('lotus', 'sunset'), ('amphi
         im.paste(crop, (x, y)); d.text((x, y + (BOX[3] - BOX[1]) * ZOOM + 4), f'{p} points', font=f13, fill=SOFT)
 im.save(os.path.join(OUT, 'mandala-s1-stairsteps.png')); print('wrote mandala-s1-stairsteps.png', im.size)
 
-# 4. from the air, in the real game (shots.py)
+# 4. candidates: one recipe's neighbouring seeds side by side, bigger (CANDIDATES=family,points,palette,seed,seed,...)
+if os.environ.get('CANDIDATES'):
+    fam, pts, pal, *seeds = os.environ['CANDIDATES'].split(',')
+    Z = 2
+    im, d, L0, T0, g = sheet(f'Starting world candidates: {FAMS[fam][0]} · {pts} points · {PALS[pal]}',
+                             'The same recipe with neighbouring seeds, twice the size of the other sheets.', 3, (len(seeds) + 2) // 3, (256 * Z, 256 * Z), left=20)
+    for i, s_ in enumerate(seeds):
+        x = L0 + (i % 3) * (256 * Z + g); y = T0 + (i // 3) * (256 * Z + 24 + g)
+        im.paste(MAP(fam, pts, pal, s_).resize((256 * Z, 256 * Z), Image.NEAREST), (x, y)); d.text((x, y + 256 * Z + 4), f'seed {s_}', font=f15, fill=INK)
+    im.save(os.path.join(OUT, 'mandala-s1-start-candidates.png')); print('wrote mandala-s1-start-candidates.png', im.size)
+
+# 5. in the real game (shots.py); SHOTS_DIR's labels.json may name the sheet (title, subtitle, file)
 if SHOTS:
     shots = sorted(glob.glob(os.path.join(SHOTS, '*.png')))
     labels = json.load(open(os.path.join(SHOTS, 'labels.json'))) if os.path.exists(os.path.join(SHOTS, 'labels.json')) else {}
     cw, ch = 480, 270
     cols = 2; rows = (len(shots) + 1) // 2
-    im, d, L0, T0, g = sheet('From the air, in the game', 'Thunderbird Blocks version 7 with each world in place of Soria Moria: Storybook pack, Fancy lighting, the interface hidden.',
+    im, d, L0, T0, g = sheet(labels.get('_title', 'From the air, in the game'),
+                             labels.get('_subtitle', 'Thunderbird Blocks version 7 with each world in place of Soria Moria: Storybook pack, Fancy lighting, the interface hidden.'),
                              cols, rows, (cw, ch), left=20)
     for i, s in enumerate(shots):
         x = L0 + (i % cols) * (cw + g); y = T0 + (i // cols) * (ch + 24 + g)
         im.paste(Image.open(s).convert('RGB').resize((cw, ch), Image.LANCZOS), (x, y))
         d.text((x, y + ch + 4), labels.get(os.path.basename(s)[:-4], os.path.basename(s)[:-4]), font=f13, fill=SOFT)
-    im.save(os.path.join(OUT, 'mandala-s1-air.png')); print('wrote mandala-s1-air.png', im.size)
+    name = labels.get('_file', 'mandala-s1-air.png')
+    im.save(os.path.join(OUT, name)); print('wrote', name, im.size)

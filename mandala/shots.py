@@ -24,7 +24,7 @@ with sync_playwright() as p:
         url, srv, log = serve_tile.start(d)
         pg = b.new_page(viewport={'width': 960, 'height': 540})
         pg.goto(url + '/')
-        pg.wait_for_timeout(16000)
+        pg.wait_for_timeout(int(os.environ.get('SHOT_WAIT', '16000')))   # longer lets the game's physics run first
         pg.mouse.move(480, 270)
         pg.keyboard.press('F1')
         pg.wait_for_timeout(2500)

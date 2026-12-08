@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const COLOURS = JSON.parse(fs.readFileSync(fileURLToPath(new URL('./storybook-colours.json', import.meta.url)), 'utf8'));
 const SPRITE = new Set([6, 37, 38, 39, 40, 51, 54]);         // sapling, flowers, mushrooms, rope, fire
-const SEE_THROUGH = new Set([8, 9, 20, 60]);                 // water, glass, ice
+const SEE_THROUGH = new Set([8, 9, 20, 60, 80]);             // water, glass, ice, Rivers' falling water
 
 export function topView(blocks, W = 256, H = 64, L = 256) {
   const at = (x, y, z) => blocks[(y * L + z) * W + x];
