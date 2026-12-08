@@ -18,6 +18,7 @@ A second tile, **Mandala Blocks** (a working name), will join this repo. Its wor
 | `build/` | Everything `tile/` is made from: our patch to ClassiCube, the Python scripts that draw the packs, build the world and make the music and sounds, the page's source, the card pictures, and the checks. **`build/README.md` is the full guide.** |
 | `lexicons/` | `cafe.thunderbird.blocks.world`, published from thunderbird.cafe. |
 | `scripts/`, `test/` | The lexicon publish script and its tests. |
+| `mandala/` | Mandala Blocks' world generator (stage 1, outside the game): `mandala/README.md`. |
 | `published.json` | What has been published (the lexicon's record and CID). |
 
 ## ClassiCube

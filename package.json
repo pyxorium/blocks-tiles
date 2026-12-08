@@ -9,7 +9,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs",
+    "test": "node --test test/*.test.mjs mandala/test/*.test.mjs",
     "publish-lexicons": "node scripts/publish-lexicons.mjs"
   }
 }
