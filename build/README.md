@@ -1,0 +1,154 @@
+# Thunderbird Blocks: how the tile is made
+
+Everything in `..\tile\` is made from what is in this folder. Only `..\tile\` is published (appmosphe.re's
+Publish uploads every file in the folder it's given, so nothing from here goes in there).
+
+The ClassiCube build runs on Linux (it was made in a Claude chat's sandbox; Ubuntu's `emscripten` 3.1.6).
+Nothing here needs to run on Windows unless the tile is rebuilt.
+
+## The game
+
+1. `git clone https://github.com/ClassiCube/ClassiCube.git` and `git checkout ed047e7f1bb79f7fed197028dc0ebe8b72cd7a64`
+2. `git apply thunderbird-blocks-classicube.patch` (15 files; stages 1 to 5, the Dec 6 round (L1, L2, L4, L5), version 4 (C1, C2),
+   round 7's music and sounds, round 7's worlds as records, round 8's packs and new blocks, and round 9's gateways)
+3. `sudo apt-get install -y emscripten` (after `sudo apt-get update` on a fresh machine)
+4. `make -f misc/makefiles/webtile.mk RELEASE=1` writes `ClassiCube.js` and `ClassiCube.wasm`
+
+What the patch changes (every change is marked "Block sandbox tile" or "Thunderbird Blocks tile"):
+- `misc/makefiles/webtile.mk` (new): the tile's build (`-DCC_TILE_SYSFONT -DCC_TILE_ABOUT -DCC_TILE_INPUT -DCC_TILE_MUSIC -DCC_TILE_WORLDS
+  -DCC_TILE_BLOCKS -DCC_TILE_PACKS -DCC_TILE_PORTALS`, no `.html`).
+- `src/webclient/interop_web.js`: downloads, connections and saved worlds go through the page; the page can hand
+  over the texture pack (`Module.tilePack`) and set the starting world before the game starts (`Module.tileBeforeStart`);
+  the footsteps and block sounds come from the page (`Module.tileSounds`) instead of requests to `/static/sounds/`.
+- `src/webclient/Tile_Web.c` (new): `Tile_LoadWorld(path)`, `Tile_SetStartWorld(path)` and `Tile_SetHostKeepsWorlds(0|1)` for the page;
+  `Tile_RakuState()` and `Tile_OpenRaku()`, which ask the page (`Module.tileRaku`) whether to offer Raku and to open it;
+  the music (`CC_TILE_MUSIC`): the game decides, the page plays (`Module.tileMusic`). Nothing before the player's first click
+  or key; the first piece 20 to 40 s after it, then 2 to 7 minutes apart (`music-mindelay`, `music-maxdelay`); never the
+  same piece twice in a row; a menu open or the tile left: the page fades the piece out where it is and back in on return.
+  `Tile_MusicTestTimes` and `Tile_MusicSetChoice` are exported for the checks.
+  Worlds as records (`CC_TILE_WORLDS`): `Tile_RequestPoster()` (the page asks for a poster when a world is saved) and
+  `Tile_WorldSizeX/Y/Z()` (the world's size in blocks, sent with it).
+- Round 8 (`CC_TILE_BLOCKS`, `Tile_Web.c`, started from `Game.c`): **our own blocks, added to every single-player world as it
+  opens** (Soria Moria, a generated level, a world uploaded or handed in) unless the world already defines them or uses those
+  ids for blocks of its own: 66 the light block (`Torch`; a sprite, terrain slot 96, each pack draws its own: Storybook a torch,
+  Winter a lantern; walk-through; warm "lava" light, level 14, in Fancy lighting), 67 and 68 the portal pane (`Portal pane-NS`,
+  `Portal pane-WE`: thin, 2 of 16; see-through; walk-through; faces slot 97, edges 98; a soft white glow, level 6; one entry in
+  the inventory, the game's auto-rotate places the one that suits the way the player faces). Saving writes them into the
+  world's own file, so they travel with it (Raku, copies, plain ClassiCube).
+- Round 8 (`CC_TILE_PACKS`, `Menus.c`, `Tile_Web.c`, `interop_web.js`): the page writes the packs that ship in the tile into
+  `texpacks/` (`Storybook.zip`, `Winter.zip`; Storybook also as `default.zip`, the base every pack is laid over); "Change
+  texture pack" hides `default.zip` and shows names without ".zip"; a choice (or an uploaded pack) is passed to the page
+  (`Module.tilePackChosen`); `Tile_SetPack(file)` lets the page switch the pack.
+- Round 9 (`CC_TILE_PORTALS`, `Tile_Web.c`, started from `Game.c`; `Block.c`): **gateways.** Touching portal panes of one kind form
+  a gateway (the rules: `portal_worlds.py`); the game lists them for the page (`Module.tilePortals.found`) when a world opens and when
+  it's saved, tells the page when the player walks into one (`entered`, with whether the world has changed since it opened or was
+  saved; only by moving into a pane, so a pane placed where the player stands sets nothing off), and puts the player one step out from a gateway on request (`Tile_SetArrival`: arriving through it, or staying), facing
+  away, on a side with room (`arrived` says whether it could). `Tile_Note(text)` writes a line in the game's chat. **The pane follows
+  what the player clicks** (`Tile_PaneRotate`, called from `AutoRotate_RotateBlock` in `Block.c`): an existing pane gives the same
+  kind, a block's west or east side the west-east pane, its north or south side the north-south pane, a top or bottom the way the
+  player faces (as before). **"Save and go"** (G7): `Tile_SaveWorld()` (`Tile_SaveOpenWorld` in `Menus.c`) saves the open world under
+  its own name as Save level does, without its screen; the page answers the host's `save-world` with it. `Tile_Test…` exports
+  are for the checks (`Tile_TestMenu`: whether the pause menu is open, and shut it).
+- `src/Game.c` (`CC_TILE_WORLDS`): the poster frame: after the page asks, the next frame draws the 3D view without the
+  held block or the picked block's outline, and the page copies the canvas before the menus are drawn over it.
+- `src/Audio.c`, `src/Audio.h` (`CC_TILE_MUSIC`): ClassiCube's web build has no music (it needs a thread); the tile's music
+  goes through `Tile_Web.c` instead. Defaults: Music volume 60, Sounds volume 100 (upstream's web build: both 0).
+- `src/MenuOptions.c` (`CC_TILE_MUSIC`): **Music: Both / Folk / Ambient / Off** on Options > Misc options, under the two
+  volume sliders (saved as `tile-music`).
+- `src/Drawer2D.c`: the browser's own font by default (the pack has no bitmap font), scaled by the screen's density.
+- `src/Menus.c`: "Quit game" becomes **About** (credits and licences, and "Play it bigger, with saving and downloads, in Raku."
+  with **Open in Raku**; if the page can't open a new tab, the typed address instead; nothing inside Raku); a one-column pause menu in narrow, tall boxes;
+  the save screen says "Saved for this visit only. Use Download to keep a copy." when the host doesn't keep worlds.
+- `src/Screens.c`: no dead "Quit game" on the disconnect screen.
+- `src/webclient/Window_Web.c` (`CC_TILE_INPUT`): when pointer lock is refused, the view turns only while the right button is
+  held and dragged; a right click without dragging places on release. Where pointer lock is granted, as upstream.
+- `src/TouchUI.c` (`CC_TILE_INPUT`): the touch "..." menu without Screenshot and Fullscreen; the walking pad 20 layout units
+  above the hotbar (upstream 5).
+- `src/Input.c` (`CC_TILE_INPUT`): a controller's triggers as in Minecraft, RT breaks and LT places (upstream the reverse;
+  players can rebind under Controls > Gamepad/Controller).
+- `src/Camera.c` (`CC_TILE_INPUT`): looking with a controller's stick 1.25 times upstream's speed (`TILE_PAD_LOOK`); the mouse unchanged.
+
+## The art and the world (CC0)
+
+- `python3 make_pack.py OUT_DIR [storybook|winter] [--no-round8]` writes a pack's `default.zip` (the blocks drawn by
+  `make_terrain.py`; includes `touch.png`, the phone's walking pad). **Every colour and sprite of a pack is in
+  `make_pack.py`'s `THEMES` table** (since round 8; Winter is Storybook with changes, `WINTER_CHANGES`), so a theme name
+  changes the blocks too. `make_terrain.py` holds only the drawing (`python3 make_terrain.py OUT_DIR [theme]` writes just
+  `terrain.png`). Round 8's own textures sit after ClassiCube's blocks: slot 96 the light block (Storybook a torch,
+  Winter a lantern), 97 the portal pane's face, 98 its edge. `--no-round8` leaves those three out: Storybook then gives
+  version 5's `default.zip` byte for byte (the zip keeps the published files' dates; other packs use one fixed date).
+- `look\`: round 8's look-round tools (run in a Claude chat's sandbox): `r8_world.py` (a Soria Moria copy with the new
+  blocks as block definitions, a test scene and the spawn moved), `r8_shots.py` (screenshots of test tiles in Fancy
+  lighting), `r8_sheet.py` (the every-block sheet, Storybook beside Winter), `r8_scenes_sheet.py` (the scenes sheet).
+- `python3 portal_worlds.py OUT_DIR` (round 9) writes the shared portal test worlds and `expected.json` (the gateways each must
+  show, in order, and where a traveller arrives through each): the tile (`check_round9.py`) and Raku are checked against the same
+  file. Its docstring holds the rules (which blocks are panes, which panes join, the order, the arrival).
+- `python3 make_soria_moria.py OUT.cw` writes the Soria Moria world (`--yaw=247` makes the card's turned view).
+- `python3 make_music.py OUT_DIR --round 2` writes the six pieces the tile ships (`folk-1.ogg` to `ambient-3.ogg`; Vorbis,
+  about 80 kbit/s; every instrument synthesised in the script, no samples). `--round 1` writes the six 30-second sketches;
+  `--wav` keeps WAV copies; `--only folk-2` renders one.
+- `python3 make_sounds.py OUT_DIR` writes the 59 footsteps and block sounds ClassiCube's web build plays (`step_*`, `dig_*`).
+  Round 9 (version 7): the placing and breaking sounds (`dig_*`) as the owner chose them on `sounds-r9\listen.html`
+  (glass and cloth as before; wood, grass and gravel crisper; stone, sand and snow softer); footsteps unchanged.
+  `--style a` gives version 6's sounds byte for byte.
+- `music\listen.html`: a page to hear them all (double-click it; `music\round2\` the pieces in the tile, `music\round1\` the
+  sketches and the sounds).
+All of these give the same bytes every time.
+
+## The tile folder
+
+`python3 make_tile.py OUT_DIR --cc CLASSICUBE_DIR --pack STORYBOOK_PACK_DIR --winter WINTER_PACK_DIR --world soria-moria.cw --page page --music MUSIC_DIR --sounds SOUNDS_DIR --card card/card.png --icon card/icon.png`
+
+(Since round 8 the packs ship as `static/packs/storybook.zip.bin` and `static/packs/winter.zip.bin`, from `make_pack.py OUT storybook`
+and `make_pack.py OUT winter`; `static/default.zip.bin` is gone.)
+
+(Round 7 kept the published `static/default.zip.bin`, `screenshot.svg` and `icon.svg`: a rebuild gave other bytes with
+the same contents, zip dates and the JPEG encoder. Since round 8 the pack's zip rebuilds byte for byte.)
+
+It copies the page and the game, puts the 8-byte label `TBLOCKS1` in front of the binary files (the game, the pack, the
+world, each music file as `static/music/<id>.ogg.bin`, and the sounds together as `static/sounds.bin`) (so a PDS
+sniffing uploads doesn't take them for wasm, zip or gzip; the page strips it), wraps the card and icon in SVG
+(appmosphe.re's Publish fails on PNG files), and writes `manifest.json`.
+
+`card/card.png` and `card/icon.png` are the plain pictures, for the other route: publish, then set a PNG card with
+the Foundry's `scripts/set-tile-screenshot.mjs`.
+
+## Checks
+
+- `check_blocks.py TILE robin-csp.txt page/test-host.html OUT` (Robin's required policy, files labelled
+  octet-stream, size limits, four box shapes, About, and a test host's `#offline`, `#gift`, `#worlds`, `#net`, `#raku`;
+  the phone's "..." menu and pad; Open in Raku with and without pop-ups, and hidden in Raku; drag to look, in a
+  walled test world made by `walls_world.py`; a simulated controller: LT places, RT breaks, the right stick's speed;
+  round 7: nothing before the first click, then all 59 sounds ready and footsteps while walking, a piece starting and
+  playing on, the fade out on the menu and back in from the same spot, Options > Misc options > Music cycled to Off,
+  Folk only and never the same piece twice, a switch to Ambient; round 7, stage 3: `#worlds`' saved world carries its size
+  and a JPEG poster of the view (not the save screen, no hotbar or held block), and a world the host hands in
+  (`world-load`) opens and, saved again, keeps its name and sends its size).
+- `check_chains.py OUT [GIFT.cw]` with `loaders/servers.mjs` running (run it from a folder whose `node_modules` has
+  `express`, `@dasl/tile-server` 4.4.0 and `@dasl/tile-loader`, with `LOADER_REPLICA` = maze-tiles'
+  `test/browser/loader-replica.mjs` and `HOST_DIR` = a folder with `page.html` and the two esbuild bundles of `host-src.js`): Robin's current loader (tile-loader 5.1.0,
+  tile-server 4.4.0) and Raku's loading server (its `public\` files, tile-loader 2.0.0 as Raku frames tiles);
+  pointer lock, fullscreen, keyboard, arrows, drag to look; music and the 59 sounds after the first click; loading a world
+  from a file; Download; Open in Raku; with `worlds=1` on the host page (it answers the hello with `worlds: true`), a
+  saved world's size and poster reach the host through each loader. The two host bundles: esbuild `host-src.js` once with `@dasl/tile-loader` 5.1.0
+  (`host-a.js`) and once with 2.0.0 (`host-b.js`); both are on npm.
+  Raku's loading server's files are `C:\thunderbird-cafe\tiles-loading-server\public\` (not Raku's own `public\`).
+- `check_round8.py TILE page/test-host.html OUT` (round 8: first-visit Fancy lighting; both packs in `texpacks/`; the pack
+  list (Storybook and Winter only); picking Winter (white land, `pack-chosen`, kept as `defaulttexpack`, remembered on the same
+  origin); a saved world carries ids 66 to 68 with their names, textures, shapes and brightness, and `world-saved` its pack;
+  the welcome's `pack`, a world's own pack winning over it, `world-load` with a pack; a world that already carries the blocks,
+  one using id 66 for its own block, and a generated level).
+- `check_round9.py TILE page/test-host.html WORLDS_DIR OUT` (round 9; `WORLDS_DIR` from `portal_worlds.py`): every test world's
+  gateways as expected; arriving through each one (or the start point and its note); no trip on arriving; walking in with the keys
+  sends `gateway-entered` (again after walking out and in); `changed` after a block is placed, cleared by a save; `world-saved`
+  carries the gateways; `step-out`; a host's `note` in the chat; with another host, the Raku note once and nothing sent; the welcome's
+  world with `arrive`; placing panes (open ground in four directions, a pillar's side, an existing pane) and one pane in the inventory;
+  Fancy lighting for returning players (an `options.txt` with no lighting line gets `gfx-lightingmode=Fancy`, the rest kept;
+  a player's own choice, in any letter case, kept).
+- `page/test-host.html?tile=http://…/#worlds`: a host to try by hand (`#raku` sends a welcome saying `host: 'raku'`;
+  `?allow=…` sets what the frame allows; `?world=…` names the world `#gift` hands over; round 8: `?pack=winter` puts a remembered
+  pack in the welcome, `?worldpack=…` names #gift's world's pack, `sendWorld(name, bytes, pack)` from the console; round 9: `#portals`
+  (as `#gift` with `host: 'raku'`), `?uri=…`, `?arrive=…` (JSON), `sendWorld(name, bytes, pack, { uri, arrive })`, `send(kind, fields)`,
+  and `portalLog`; put `tile=` last).
+
+Messages to a host (draft, the shared layer): see the top of `page/tile-host.js`.

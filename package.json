@@ -1,0 +1,15 @@
+{
+  "name": "thunderbird-blocks",
+  "version": "0.1.0",
+  "description": "Thunderbird Blocks: a block-building web tile built on ClassiCube; its world lexicon (cafe.thunderbird.blocks.world) and publish script",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "publish-lexicons": "node scripts/publish-lexicons.mjs"
+  }
+}

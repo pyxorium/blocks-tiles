@@ -1,0 +1,85 @@
+{
+  "name": "Thunderbird Blocks",
+  "short_name": "Tbird Blocks",
+  "description": "A little block-building world to wander and build in. You start on a dark hill; far, far away on the last ridge, something gold is glittering. Built on ClassiCube by UnknownShadow200 (BSD licence; ClassiCube doesn't endorse this tile). Art, world, music and sounds CC0.",
+  "categories": [
+    "games"
+  ],
+  "sizing": {
+    "width": 960,
+    "height": 540,
+    "minWidth": 480,
+    "minHeight": 270
+  },
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "256x256",
+      "type": "image/svg+xml"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshot.svg",
+      "sizes": "1280x720",
+      "type": "image/svg+xml"
+    }
+  ],
+  "resources": {
+    "/": {
+      "content-type": "text/html",
+      "content-security-policy": "default-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; worker-src 'none'; form-action 'none'; manifest-src 'none'; object-src 'none'; base-uri 'none';"
+    },
+    "/ART-LICENSE.txt": {
+      "content-type": "text/plain"
+    },
+    "/ClassiCube.js": {
+      "content-type": "text/javascript"
+    },
+    "/LICENSE-ClassiCube.txt": {
+      "content-type": "text/plain"
+    },
+    "/icon.svg": {
+      "content-type": "image/svg+xml"
+    },
+    "/screenshot.svg": {
+      "content-type": "image/svg+xml"
+    },
+    "/static/ClassiCube.wasm.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/music/ambient-1.ogg.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/music/ambient-2.ogg.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/music/ambient-3.ogg.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/music/folk-1.ogg.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/music/folk-2.ogg.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/music/folk-3.ogg.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/packs/storybook.zip.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/packs/winter.zip.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/soria-moria.cw.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/sounds.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/tile-host.js": {
+      "content-type": "text/javascript"
+    }
+  }
+}

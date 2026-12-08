@@ -1,0 +1,9 @@
+# Keep these byte for byte (no line-ending changes on Windows)
+*.patch -text
+*.bin binary
+*.cw binary
+*.wasm binary
+*.png binary
+*.ogg binary
+*.wav binary
+*.zip binary

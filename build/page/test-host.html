@@ -1,0 +1,68 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Thunderbird Blocks test host</title>
+<style>body{margin:0;background:#222}iframe{border:0;width:960px;height:540px;display:block}</style></head><body>
+<iframe id="t" sandbox="allow-scripts allow-same-origin allow-pointer-lock" allow="fullscreen"></iframe>
+<script>
+// A test host for Thunderbird Blocks, speaking the draft "blocks" messages (CC6) in the tile loaders'
+// envelope. Tile address from ?tile=…; mode from the hash: #offline (never answers), #worlds, #gift, #net,
+// #raku (a welcome saying host: 'raku'). ?allow=… replaces what the frame allows (e.g. allow-scripts allow-same-origin allow-popups);
+// ?world=… names the file #gift hands over (default gift.cw); ?pack=… puts that pack in the welcome (round 8: the host's
+// remembered choice); ?worldpack=… names the pack of #gift's world.
+// Round 9: #portals (a welcome saying host: 'raku', worlds: true, handing over ?world=… as #gift does); ?uri=… gives that
+// world an address; ?arrive=… a gateway to arrive through (JSON, e.g. {"box":{"min":[20,13,30],"max":[20,14,30]}});
+// every gateways, gateway-entered and arrived message is kept whole in portalLog; send(kind, fields) from the console
+// (e.g. send('note', { text: 'Hello' }), send('step-out', { box: … })).
+var TILE = new URLSearchParams(location.search).get('tile') || 'http://127.0.0.1:8766/';
+var UP = 'tiles-protocol-up-blocks-payload', DOWN = 'tiles-protocol-down-blocks-payload';
+var mode = location.hash.slice(1) || 'offline';
+var allow = new URLSearchParams(location.search).get('allow');
+var WORLD = new URLSearchParams(location.search).get('world') || 'gift.cw';
+var PACK = new URLSearchParams(location.search).get('pack');
+var WORLDPACK = new URLSearchParams(location.search).get('worldpack');
+var URI = new URLSearchParams(location.search).get('uri');
+var ARRIVE = new URLSearchParams(location.search).get('arrive');
+window.portalLog = [];
+window.hostLog = [];
+window.savedWorlds = {};
+window.savedMeta = {};   // the size and poster sent with each saved world
+var frame = document.getElementById('t');
+if (allow) frame.setAttribute('sandbox', allow);
+function send(kind, fields) {
+  var payload = Object.assign({ kind: kind }, fields || {});
+  frame.contentWindow.postMessage({ action: DOWN, payload: payload }, '*');
+}
+function log(x) { hostLog.push(x); console.log('HOST', JSON.stringify(x)); }
+window.addEventListener('message', function (ev) {
+  if (ev.source !== frame.contentWindow) return;
+  var d = ev.data; if (!d || d.action !== UP || !d.payload) return;
+  var m = d.payload;
+  var short = { kind: m.kind, id: m.id, url: m.url, name: m.name, len: m.bytes ? m.bytes.byteLength : undefined };
+  if ('pack' in m) short.pack = m.pack;
+  if (m.bytes) short.head = Array.from(new Uint8Array(m.bytes).slice(0, 4));
+  log(short);
+  if (m.kind === 'gateways' || m.kind === 'gateway-entered' || m.kind === 'arrived') portalLog.push(m);
+  if (m.kind === 'world-saved') portalLog.push({ kind: 'world-saved', name: m.name, gateways: m.gateways });
+  if (m.kind === 'hello') {
+    if (mode === 'offline') return;
+    var w = { username: 'HostNamed' };
+    if (mode === 'worlds') w.worlds = true;
+    if (mode === 'gift' || mode === 'portals') { w.worlds = true; w.world = { name: WORLD, bytes: window.giftBytes }; if (WORLDPACK) w.world.pack = WORLDPACK; }
+    if (mode === 'portals') { w.host = 'raku'; if (URI) w.world.uri = URI; if (ARRIVE) w.world.arrive = JSON.parse(ARRIVE); }
+    if (PACK) w.pack = PACK;
+    if (mode === 'net') w.server = { mppass: '', ip: 'play.example.org', port: 25565 };
+    if (mode === 'raku') w.host = 'raku';
+    send('welcome', w);
+  }
+  if (m.kind === 'world-saved') { savedWorlds[m.name] = m.bytes; savedMeta[m.name] = { size: m.size, poster: m.poster || null, pack: m.pack }; }
+  if (m.kind === 'net-open') send('net-opened', { id: m.id });
+  if (m.kind === 'net-send') setTimeout(function () { send('net-closed', { id: m.id }); }, 300);
+});
+window.sendWorld = function (name, bytes, pack, extra) {
+  send('world-load', Object.assign(pack ? { name: name, bytes: bytes, pack: pack } : { name: name, bytes: bytes }, extra || {}));
+};
+window.send = send;
+if (mode === 'gift' || mode === 'portals') {
+  fetch(WORLD).then(function (r) { return r.arrayBuffer(); }).then(function (b) { window.giftBytes = b; frame.src = TILE; });
+} else {
+  frame.src = TILE;
+}
+</script></body></html>

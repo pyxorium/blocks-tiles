@@ -1,0 +1,35 @@
+# Thunderbird Blocks (pyxorium/blocks-tiles)
+
+# Earlier versions of the tile, kept on the owner's computer only
+tile-v4/
+tile-v5/
+tile-v6/
+
+# Drafts: rebuilt by build/make_music.py and build/make_sounds.py; the chosen ones are in tile/
+build/music/
+build/sounds-r9/
+
+# A ClassiCube checkout, if one is ever made here (the README says how to fetch it)
+ClassiCube/
+build/ClassiCube/
+
+# Local test copies and installs
+tile-test/
+node_modules/
+
+# Logs and local scratch
+*.log
+npm-debug.log*
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+
+# Never commit app passwords, keys or tokens
+.env
+.env.*
+*.key
+*.pem
+*password*
+*secret*
+*token*

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0">
+<title>Thunderbird Blocks</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #1b2433; overflow: hidden; }
+  /* the canvas fills the box at any shape; no border or padding, or mouse positions are off */
+  #canvas { display: block; border: 0; padding: 0; width: 100%; height: 100%; background: #1b2433; }
+  #status { position: fixed; left: 8px; bottom: 6px; color: #cfd6e0; font: 12px system-ui, sans-serif; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="-1"></canvas>
+<span id="status">Starting…</span>
+<!-- Thunderbird Blocks. Built on ClassiCube (BSD 3-clause, (c) UnknownShadow200; see LICENSE-ClassiCube.txt); ClassiCube doesn't endorse this tile. Art: CC0 (ART-LICENSE.txt). -->
+<script src="tile-host.js"></script>
+</body>
+</html>

@@ -1,0 +1,1524 @@
+diff --git a/misc/makefiles/webtile.mk b/misc/makefiles/webtile.mk
+new file mode 100644
+index 000000000..3241baac5
+--- /dev/null
++++ b/misc/makefiles/webtile.mk
+@@ -0,0 +1,22 @@
++SOURCE_DIRS := src src/webclient
++BUILD_DIR	:= build/webtile
++TARGET 		:= ClassiCube
++
++CFLAGS	:= -DCC_TILE_SYSFONT -DCC_TILE_ABOUT -DCC_TILE_INPUT -DCC_TILE_MUSIC -DCC_TILE_WORLDS -DCC_TILE_BLOCKS -DCC_TILE_PACKS -DCC_TILE_PORTALS
++LDFLAGS	:= -O2 -s WASM=1 -s NO_EXIT_RUNTIME=1 -s ABORTING_MALLOC=0 -s ALLOW_MEMORY_GROWTH=1 -s ENVIRONMENT=web -s TOTAL_STACK=256Kb
++LIBS 	:= --js-library src/webclient/interop_web.js
++include misc/makefiles/common_config.mk
++
++
++#---------------------------------------------------------------------------------
++# executable generation
++#---------------------------------------------------------------------------------
++CC      := emcc
++OEXT    := .js
++include misc/makefiles/common_build.mk
++
++
++#---------------------------------------------------------------------------------
++# common targets
++#---------------------------------------------------------------------------------
++include misc/makefiles/common_targets.mk
+diff --git a/src/Audio.c b/src/Audio.c
+index a216c7a8e..6fd47dec2 100644
+--- a/src/Audio.c
++++ b/src/Audio.c
+@@ -280,7 +280,19 @@ void Audio_PlayStepSound(cc_uint8 type) { Sounds_Play(type, &stepBoard); }
+ /*########################################################################################################################*
+ *--------------------------------------------------------Music------------------------------------------------------------*
+ *#########################################################################################################################*/
+-#ifdef CC_BUILD_NOMUSIC
++#if defined CC_BUILD_NOMUSIC && defined CC_TILE_MUSIC
++/* Thunderbird Blocks tile: the game decides when and what plays (Tile_Web.c), the page plays it */
++extern void Tile_MusicInit(void);
++extern void Tile_MusicSetVolume(int volume);
++
++static void Music_Init(void) {
++	Tile_MusicInit();
++	Audio_SetMusic(Options_GetInt(OPT_MUSIC_VOLUME, 0, 100, DEFAULT_MUSIC_VOLUME));
++}
++static void Music_Free(void)  { Tile_MusicSetVolume(0); }
++static void Music_Stop(void)  { Tile_MusicSetVolume(0); }
++static void Music_Start(void) { Tile_MusicSetVolume(Audio_MusicVolume); }
++#elif defined CC_BUILD_NOMUSIC
+ /* Can't use mojang's music assets, so just stub everything out */
+ static void Music_Init(void) { }
+ static void Music_Free(void) { }
+diff --git a/src/Audio.h b/src/Audio.h
+index f2f9829c0..a0d071cca 100644
+--- a/src/Audio.h
++++ b/src/Audio.h
+@@ -10,13 +10,19 @@ struct IGameComponent;
+ extern struct IGameComponent Audio_Component; 
+ struct AudioContext;
+ 
+-#ifdef CC_BUILD_WEBAUDIO
++#if defined CC_TILE_MUSIC
++	/* Thunderbird Blocks tile: its own sounds ship with it, so they are on by default */
++	#define DEFAULT_SOUNDS_VOLUME 100
++#elif defined CC_BUILD_WEBAUDIO
+ 	#define DEFAULT_SOUNDS_VOLUME   0
+ #else
+ 	#define DEFAULT_SOUNDS_VOLUME 100
+ #endif
+ 
+-#if defined CC_BUILD_NOMUSIC || defined CC_BUILD_SYMBIAN
++#if defined CC_TILE_MUSIC
++	/* Thunderbird Blocks tile: its own music (played by the page), a little under the sounds */
++	#define DEFAULT_MUSIC_VOLUME  60
++#elif defined CC_BUILD_NOMUSIC || defined CC_BUILD_SYMBIAN
+ 	#define DEFAULT_MUSIC_VOLUME   0
+ #else
+ 	#define DEFAULT_MUSIC_VOLUME 100
+diff --git a/src/Block.c b/src/Block.c
+index 940f058e4..66ca6db93 100644
+--- a/src/Block.c
++++ b/src/Block.c
+@@ -728,6 +728,13 @@ BlockID AutoRotate_RotateBlock(BlockID block) {
+ 	cc_string name;
+ 	int rotated;
+ 	
++#ifdef CC_TILE_PORTALS
++	{   /* Thunderbird Blocks tile, round 9: the portal pane follows what the player clicks (Tile_Web.c) */
++		extern int Tile_PaneRotate(BlockID block);
++		int pane = Tile_PaneRotate(block);
++		if (pane >= 0) return (BlockID)pane;
++	}
++#endif
+ 	name = Block_UNSAFE_GetName(block);
+ 	String_InitArray(str, strBuffer);
+ 	String_AppendString(&str, &name);
+diff --git a/src/Camera.c b/src/Camera.c
+index a82a0d875..10e65596e 100644
+--- a/src/Camera.c
++++ b/src/Camera.c
+@@ -296,7 +296,13 @@ static void OnAxisUpdate(void* obj, struct PadAxisUpdate* upd) {
+ 	if (!Input.RawMode) return;
+ 	if (Gamepad_AxisBehaviour[upd->axis] != AXIS_BEHAVIOUR_CAMERA) return;
+ 
++#ifdef CC_TILE_INPUT
++	/* Thunderbird Blocks tile: looking with a controller's stick a little faster than upstream (mouse unchanged) */
++	#define TILE_PAD_LOOK 1.25f
++	Camera.Active->OnRawMovement(upd->x * TILE_PAD_LOOK, upd->y * TILE_PAD_LOOK, upd->port);
++#else
+ 	Camera.Active->OnRawMovement(upd->x, upd->y, upd->port);
++#endif
+ }
+ 
+ static void OnHacksChanged(void* obj) {
+diff --git a/src/Drawer2D.c b/src/Drawer2D.c
+index 8b206a334..0b84dca11 100644
+--- a/src/Drawer2D.c
++++ b/src/Drawer2D.c
+@@ -50,7 +50,13 @@ void Font_Make(struct FontDesc* desc, int size, int flags) {
+ 	if (Drawer2D.BitmappedText) {
+ 		Font_MakeBitmapped(desc, size, flags);
+ 	} else {
++#ifdef CC_TILE_SYSFONT
++		/* Thunderbird Blocks tile: the browser's font scales with the screen's density, as the bitmap font and */
++		/* the widgets do, or text comes out half size on a density-2 screen once the canvas has real pixels */
++		SysFont_MakeDefault(desc, Display_ScaleY(size), flags);
++#else
+ 		SysFont_MakeDefault(desc, size, flags);
++#endif
+ 	}
+ }
+ 
+@@ -710,7 +716,12 @@ static void OnInit(void) {
+ 	OnReset();
+ 	TextureEntry_Register(&default_entry);
+ 
++#ifdef CC_TILE_SYSFONT
++	/* Block sandbox tile: use the browser's own font by default (no bitmap font image in the pack) */
++	Drawer2D.BitmappedText    = Game_ClassicMode || !Options_GetBool(OPT_USE_CHAT_FONT, true);
++#else
+ 	Drawer2D.BitmappedText    = Game_ClassicMode || !Options_GetBool(OPT_USE_CHAT_FONT, false);
++#endif
+ 	Drawer2D.BlackTextShadows = Options_GetBool(OPT_BLACK_TEXT, false);
+ }
+ 
+diff --git a/src/Game.c b/src/Game.c
+index 20b41579f..2112220fa 100644
+--- a/src/Game.c
++++ b/src/Game.c
+@@ -449,6 +449,12 @@ static void Game_Load(void) {
+ 		if (comp->Init) comp->Init();
+ 	}
+ 
++#ifdef CC_TILE_BLOCKS
++	{ extern void Tile_BlocksInit(void); Tile_BlocksInit(); }   /* Thunderbird Blocks tile: our own blocks (round 8) */
++#endif
++#ifdef CC_TILE_PORTALS
++	{ extern void Tile_PortalsInit(void); Tile_PortalsInit(); }   /* Thunderbird Blocks tile: gateways (round 9) */
++#endif
+ 	TexturePack_ExtractCurrent(true);
+ 	if (TexturePack_DefaultMissing) {
+ 		Window_ShowDialog("Missing file",
+@@ -662,8 +668,20 @@ static void LimitFPS(void) {
+ }
+ #endif
+ 
++#ifdef CC_TILE_WORLDS
++/* Thunderbird Blocks tile: a saved world's poster (Tile_Web.c). The page asks for one; the next frame draws the 3D
++   view without the held block or the picked block's outline, the page copies the canvas, and only then are the
++   menus drawn over it. */
++extern cc_bool Tile_PosterWanted;
++extern void Tile_TakePoster(void);
++#endif
+ static CC_INLINE void Game_DrawFrame(float delta, float t) {
+ 	int i;
++#ifdef CC_TILE_WORLDS
++	cc_bool tilePoster = Tile_PosterWanted && !Gui_GetBlocksWorld();
++	cc_bool tileHideGui = Game_HideGui;
++	if (tilePoster) Game_HideGui = true;
++#endif
+ 	/* int MS = delta * 1000; Platform_Log1("ELAPSED: %i ms", &MS); */
+ 
+ 	if (!Gui_GetBlocksWorld()) {
+@@ -679,6 +697,9 @@ static CC_INLINE void Game_DrawFrame(float delta, float t) {
+ 	} else {
+ 		RayTracer_SetInvalid(&Game_SelectedPos);
+ 	}
++#ifdef CC_TILE_WORLDS
++	if (tilePoster) { Game_HideGui = tileHideGui; Tile_TakePoster(); }
++#endif
+ 
+ 	Gfx_Begin2D(Game.Width, Game.Height);
+ 	Gui_RenderGui(delta);
+diff --git a/src/Input.c b/src/Input.c
+index f96a771f2..86c6e7673 100644
+--- a/src/Input.c
++++ b/src/Input.c
+@@ -404,7 +404,12 @@ const BindMapping PadBind_Defaults[BIND_COUNT] = {
+ 	{ 0, 0 }, { 0, 0 },                     /* BIND_EXT_INPUT, BIND_HIDE_FPS */
+ 	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, /* BIND_SCREENSHOT, BIND_FULLSCREEN, BIND_THIRD_PERSON, BIND_HIDE_GUI */
+ 	{ 0, 0 }, { 0, 0 }, { 0, 0 },           /* BIND_AXIS_LINES, BIND_ZOOM_SCROLL, BIND_HALF_SPEED */
++#ifdef CC_TILE_INPUT
++	/* Thunderbird Blocks tile: the triggers as in Minecraft (RT breaks, LT places); rebindable under Controls */
++	{ CCPAD_R, 0 }, { 0, 0 },{ CCPAD_L, 0 },/* BIND_DELETE_BLOCK, BIND_PICK_BLOCK, BIND_PLACE_BLOCK */
++#else
+ 	{ CCPAD_L, 0 }, { 0, 0 },{ CCPAD_R, 0 },/* BIND_DELETE_BLOCK, BIND_PICK_BLOCK, BIND_PLACE_BLOCK */
++#endif
+ 	{ 0, 0 }, { 0, 0 }, { 0, 0 },           /* BIND_AUTOROTATE, BIND_HOTBAR_SWITCH, BIND_SMOOTH_CAMERA */
+ 	{ 0, 0 }, { 0, 0 }, { 0, 0 },           /* BIND_DROP_BLOCK, BIND_IDOVERLAY, BIND_BREAK_LIQUIDS */
+ 	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, /* BIND_LOOK_UP, BIND_LOOK_DOWN, BIND_LOOK_RIGHT, BIND_LOOK_LEFT */
+diff --git a/src/MenuOptions.c b/src/MenuOptions.c
+index c9a2d294c..399c5bf80 100644
+--- a/src/MenuOptions.c
++++ b/src/MenuOptions.c
+@@ -1130,6 +1130,13 @@ static void MiO_SetSounds(int v) {
+ 	Audio_SetSounds(v);
+ }
+ 
++#ifdef CC_TILE_MUSIC
++/* Thunderbird Blocks tile: which of the tile's own music plays (Tile_Web.c) */
++extern const char* const Tile_MusicNames[];
++extern int  Tile_MusicGetChoice(void);
++extern void Tile_MusicSetChoice(int choice);
++#endif
++
+ static cc_bool MiO_GetViewBob(void) { return Game_ViewBobbing; }
+ static void    MiO_SetViewBob(cc_bool v) { 
+ 	Game_ViewBobbing = v;
+@@ -1176,6 +1183,11 @@ static void MiscSettingsScreen_InitWidgets(struct MenuOptionsScreen* s) {
+ 		MenuOptionsScreen_AddInt(s,  "Sounds volume",
+ 			   0, 100,  DEFAULT_SOUNDS_VOLUME,
+ 			MiO_GetSounds,  MiO_SetSounds, NULL);
++#ifdef CC_TILE_MUSIC
++		MenuOptionsScreen_AddEnum(s, "Music", Tile_MusicNames, 4,
++			Tile_MusicGetChoice, Tile_MusicSetChoice,
++			"&eFolk, ambient, both or none.\n&eA piece now and then, with quiet in between.");
++#endif
+ 
+ 		MenuOptionsScreen_AddBool(s, "Block physics",
+ 			MiO_GetPhysics, MiO_SetPhysics, NULL);
+@@ -1197,7 +1209,11 @@ static void MiscSettingsScreen_InitWidgets(struct MenuOptionsScreen* s) {
+ 
+ 	/* Disable certain options */
+ 	if (!Server.IsSinglePlayer) Menu_Remove(s, 0);
++#ifdef CC_TILE_MUSIC
++	if (!Server.IsSinglePlayer) Menu_Remove(s, 5); /* block physics, after the tile's Music */
++#else
+ 	if (!Server.IsSinglePlayer) Menu_Remove(s, 4);
++#endif
+ }
+ 
+ void MiscOptionsScreen_Show(void) {
+diff --git a/src/Menus.c b/src/Menus.c
+index eca96b04f..3d0e9a97d 100644
+--- a/src/Menus.c
++++ b/src/Menus.c
+@@ -514,6 +514,137 @@ static void PauseScreenBase_AddWidgets(struct PauseScreen* s, int width) {
+ *#########################################################################################################################*/
+ static struct Widget* pause_widgets[1 + 6 + 2];
+ 
++#ifdef CC_TILE_ABOUT
++/*########################################################################################################################*
++*-------------------------------------------------------AboutScreen-------------------------------------------------------*
++*#########################################################################################################################*/
++/* Thunderbird Blocks tile: credits and licences, opened from the pause menu. Not part of upstream ClassiCube. */
++static const char* const about_lines[] = {
++	"Built on ClassiCube by UnknownShadow200",
++	"and contributors (BSD 3-clause licence;",
++	"ClassiCube doesn't endorse this tile).",
++	"Art: the Storybook and Winter packs by Thunderbird Caf\x82, CC0.",
++	"The Soria Moria view is inspired by Theodor",
++	"Kittelsen's painting \"Far, far away he saw",
++	"something bright and glittering\" (1900).",
++	"Licences: LICENSE-ClassiCube.txt, ART-LICENSE.txt"
++};
++#define ABOUT_LINES 8
++/* Play in Raku: one line and a button; if the page can't open Raku (pop-ups refused), three lines saying how */
++#define ABOUT_RAKU_LINES 3
++static const char* const about_raku_offer = "Play it bigger, with saving and downloads, in Raku.";
++static const char* const about_raku_typed[ABOUT_RAKU_LINES] = {
++	"This page can't open Raku. In a new tab, go to",
++	"raku.lexicographer.space and type",
++	"@thunderbird.cafe/3n3zem5m6qktq in the address box."
++};
++/* set by the page (Tile_Web.c): 0 = say nothing (the host is Raku), 1 = offer Raku */
++extern int  Tile_RakuState(void);
++extern int  Tile_OpenRaku(void);
++static cc_bool about_rakuRefused;   /* the page couldn't open Raku: show how to get there instead */
++static struct AboutScreen {
++	Screen_Body
++	struct TextWidget title, lines[ABOUT_LINES], raku[ABOUT_RAKU_LINES];
++	struct ButtonWidget back, open;
++	int rakuState;   /* 0 nothing, 1 the offer and the button, 2 the typed address */
++} AboutScreen;
++static struct Widget* about_widgets[1 + ABOUT_LINES + ABOUT_RAKU_LINES + 2];
++
++static void AboutScreen_Back(void* a, void* b) {
++	Gui_Remove((struct Screen*)&AboutScreen);
++	Gui_ShowPauseMenu();
++}
++static void AboutScreen_Show(void);
++static void AboutScreen_OpenRaku(void* a, void* b) {
++	if (Tile_OpenRaku()) return;
++	/* refused: rebuild the screen with the typed address instead of the button */
++	about_rakuRefused = true;
++	Gui_Remove((struct Screen*)&AboutScreen);
++	AboutScreen_Show();
++}
++
++static void AboutScreen_ContextRecreated(void* screen) {
++	struct AboutScreen* s = (struct AboutScreen*)screen;
++	struct FontDesc titleFont, bodyFont;
++	int i;
++	Screen_UpdateVb(s);
++	Gui_MakeTitleFont(&titleFont);
++	Gui_MakeBodyFont(&bodyFont);
++	TextWidget_SetConst(&s->title, "Thunderbird Blocks", &titleFont);
++	for (i = 0; i < ABOUT_LINES; i++) TextWidget_SetConst(&s->lines[i], about_lines[i], &bodyFont);
++	for (i = 0; i < ABOUT_RAKU_LINES; i++) {
++		const char* text = "";
++		if (s->rakuState == 1 && i == 0) text = about_raku_offer;
++		if (s->rakuState == 2) text = about_raku_typed[i];
++		TextWidget_SetConst(&s->raku[i], text, &bodyFont);
++	}
++	ButtonWidget_SetConst(&s->back, "Back", &titleFont);
++	if (s->rakuState == 1) ButtonWidget_SetConst(&s->open, "Open in Raku", &titleFont);
++	Font_Free(&titleFont);
++	Font_Free(&bodyFont);
++}
++
++static void AboutScreen_Layout(void* screen) {
++	struct AboutScreen* s = (struct AboutScreen*)screen;
++	int i, gap;
++	/* fits a 640 x 360 box (the smallest the page lets the game lay out in) with the Raku lines and the buttons */
++	Widget_SetLocation(&s->title, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -150);
++	for (i = 0; i < ABOUT_LINES; i++) {
++		/* a small gap between the credit groups */
++		gap = i >= 7 ? 3 * 5 : (i >= 4 ? 2 * 5 : (i >= 3 ? 5 : 0));
++		Widget_SetLocation(&s->lines[i], ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -118 + i * 19 + gap);
++	}
++	for (i = 0; i < ABOUT_RAKU_LINES; i++) {
++		Widget_SetLocation(&s->raku[i], ANCHOR_CENTRE, ANCHOR_CENTRE, 0, 60 + i * 19);
++	}
++	if (s->rakuState == 1) {
++		Widget_SetLocation(&s->open, ANCHOR_CENTRE, ANCHOR_MAX, -102, 25);
++		Widget_SetLocation(&s->back, ANCHOR_CENTRE, ANCHOR_MAX,  102, 25);
++	} else {
++		Menu_LayoutBack(&s->back);
++	}
++}
++
++static void AboutScreen_Init(void* screen) {
++	struct AboutScreen* s = (struct AboutScreen*)screen;
++	int i;
++	s->widgets    = about_widgets;
++	s->numWidgets = 0;
++	s->maxWidgets = Array_Elems(about_widgets);
++	s->rakuState  = Tile_RakuState() ? (about_rakuRefused ? 2 : 1) : 0;
++	TextWidget_Add(s, &s->title);
++	for (i = 0; i < ABOUT_LINES; i++) TextWidget_Add(s, &s->lines[i]);
++	for (i = 0; i < ABOUT_RAKU_LINES; i++) TextWidget_Add(s, &s->raku[i]);
++	if (s->rakuState == 1) {
++		ButtonWidget_Add(s, &s->open, 195, AboutScreen_OpenRaku);
++		ButtonWidget_Add(s, &s->back, 195, AboutScreen_Back);
++	} else {
++		AddPrimaryButton(s, &s->back, AboutScreen_Back);
++	}
++	s->maxVertices = Screen_CalcDefaultMaxVertices(s);
++}
++
++static const struct ScreenVTABLE AboutScreen_VTABLE = {
++	AboutScreen_Init,   Screen_NullUpdate, Screen_NullFunc,
++	MenuScreen_Render2, Screen_BuildMesh,
++	Menu_InputDown,     Screen_InputUp,    Screen_TKeyPress, Screen_TText,
++	Menu_PointerDown,   Screen_PointerUp,  Menu_PointerMove, Screen_TMouseScroll,
++	AboutScreen_Layout, Screen_ContextLost, AboutScreen_ContextRecreated,
++	Menu_PadAxis
++};
++static void AboutScreen_Show(void) {
++	struct AboutScreen* s = &AboutScreen;
++	s->grabsInput = true;
++	s->closable   = true;
++	s->VTABLE     = &AboutScreen_VTABLE;
++	Gui_Add((struct Screen*)s, GUI_PRIORITY_MENU);
++}
++static void AboutScreen_Open(void* a, void* b) {
++	Gui_Remove((struct Screen*)&PauseScreen);
++	AboutScreen_Show();
++}
++#endif
++
+ static void PauseScreen_CheckHacksAllowed(void* screen) {
+ 	struct PauseScreen* s = (struct PauseScreen*)screen;
+ 	if (Gui.ClassicMenu) return;
+@@ -528,13 +659,32 @@ static void PauseScreen_ContextRecreated(void* screen) {
+ 	struct FontDesc titleFont;
+ 	PauseScreenBase_ContextRecreated(s, &titleFont);
+ 
++#ifdef CC_TILE_ABOUT
++	/* Thunderbird Blocks tile: quitting would leave a dead box, so this button opens About */
++	ButtonWidget_SetConst(&s->quit, "About", &titleFont);
++#else
+ 	ButtonWidget_SetConst(&s->quit, "Quit game", &titleFont);
++#endif
+ 	PauseScreen_CheckHacksAllowed(s);
+ 	Font_Free(&titleFont);
+ }
+ 
+ static void PauseScreen_Layout(void* screen) {
+ 	struct PauseScreen* s = (struct PauseScreen*)screen;
++#ifdef CC_TILE_ABOUT
++	/* Thunderbird Blocks tile: in a narrow, tall box (e.g. a portrait post) use one column */
++	/* (measured in the units the menus are laid out in: canvas pixels over the screen's density) */
++	if (Window_Main.Width / DisplayInfo.ScaleX < 660 && Window_Main.Height / DisplayInfo.ScaleY >= 440) {
++		int i;
++		for (i = 0; i < s->descsCount; i++) {
++			Widget_SetLocation(&s->btns[i], ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -112 + i * 45);
++		}
++		Menu_LayoutBack(&s->back);
++		Widget_SetLocation(&s->quit,  ANCHOR_MAX,    ANCHOR_MIN,    5,    5);
++		Widget_SetLocation(&s->title, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -165);
++		return;
++	}
++#endif
+ 	Menu_LayoutButtons(s->btns, s->descs, s->descsCount);
+ 	Menu_LayoutBack(&s->back);
+ 	Widget_SetLocation(&s->quit,  ANCHOR_MAX,    ANCHOR_MAX,    5,    5);
+@@ -561,7 +711,11 @@ static void PauseScreen_Init(void* screen) {
+ 	s->descs      = descs;
+ 	s->descsCount = Array_Elems(descs);
+ 	PauseScreenBase_AddWidgets(s, 300);
++#ifdef CC_TILE_ABOUT
++	ButtonWidget_Add(s, &s->quit, 120, AboutScreen_Open);
++#else
+ 	ButtonWidget_Add(s, &s->quit, 120, PauseScreenBase_Quit);
++#endif
+ 	s->maxVertices = Screen_CalcDefaultMaxVertices(s);
+ 
+ 	if (Server.IsSinglePlayer) return;
+@@ -1326,13 +1480,24 @@ void ClassicGenScreen_Show(void) {
+ /*########################################################################################################################*
+ *----------------------------------------------------SaveLevelScreen------------------------------------------------------*
+ *#########################################################################################################################*/
++#ifdef CC_TILE_ABOUT
++/* Thunderbird Blocks tile: set by the page (Tile_Web.c) when its host keeps the worlds it is handed */
++extern cc_bool Tile_HostKeepsWorlds;
++#define TILE_SAVE_NOTE1 "Saved for this visit only."
++#define TILE_SAVE_NOTE2 "Download keeps a copy where the site allows it."
++#endif
+ static struct SaveLevelScreen {
+ 	Screen_Body
+ 	struct FontDesc titleFont, textFont;
+ 	struct ButtonWidget save, file, cancel;
+ 	struct TextInputWidget input;
+ 	struct TextWidget desc;
++#ifdef CC_TILE_ABOUT
++	struct TextWidget note1, note2;     /* Thunderbird Blocks tile: above the name box */
++	struct Widget* __widgets[3 + 1 + 1 + 2];
++#else
+ 	struct Widget* __widgets[3 + 1 + 1];
++#endif
+ } SaveLevelScreen;
+ 
+ static void SaveLevelScreen_UpdateSave(struct SaveLevelScreen* s) {
+@@ -1387,6 +1552,27 @@ static cc_result DoSaveMap(const cc_string* path, struct GZipState* state) {
+ 	return 0;
+ }
+ 
++#ifdef CC_TILE_PORTALS
++/* Thunderbird Blocks tile, round 9 (G7, "Save and go"): the host asks the game to save the world it has open under its
++   own name, as Save level does but without its screen. The saved file reaches the page as any save does (interop's
++   FileClose: Module.tileWorlds.saved). 0 when saved. */
++int Tile_SaveOpenWorld(void) {
++	cc_string path; char pathBuffer[FILENAME_SIZE];
++	struct GZipState* state;
++	cc_result res;
++	if (!World.Name.length) return 1;
++	String_InitArray(path, pathBuffer);
++	String_Format1(&path, "maps/%s.cw", &World.Name);
++	state = (struct GZipState*)Mem_TryAlloc(1, sizeof(struct GZipState));
++	if (!state) return 1;
++	res = DoSaveMap(&path, state);
++	Mem_Free(state);
++	if (res) return 1;
++	World.LastSave = Game.Time;
++	return 0;
++}
++#endif
++
+ static cc_result SaveLevelScreen_SaveMap(const cc_string* path) {
+ 	struct GZipState* state;
+ 	cc_result res;
+@@ -1432,13 +1618,21 @@ static void SaveLevelScreen_Save(void* screen, void* widget) {
+ 	if ((res = SaveLevelScreen_SaveMap(&path))) return;
+ 
+ 	Chat_Add1("&eSaved map to: %s", &path);
++#ifdef CC_TILE_ABOUT
++	if (!Tile_HostKeepsWorlds) { Chat_AddRaw("&e" TILE_SAVE_NOTE1); Chat_AddRaw("&e" TILE_SAVE_NOTE2); }
++#endif
+ 	CPE_SendNotifyAction(NOTIFY_ACTION_LEVEL_SAVED, 0);
+ }
+ 
+ static void SaveLevelScreen_UploadCallback(const cc_string* path) {
+ 	cc_result res = SaveLevelScreen_SaveMap(path);
+ 	if (!res) {
++#ifdef CC_TILE_ABOUT
++		/* Thunderbird Blocks tile: "Downloads/..." is the game's own folder, and a site may refuse the download */
++		Chat_AddRaw("&eAsked the browser to download a copy.");
++#else
+ 		Chat_Add1("&eSaved map to: %s", path);
++#endif
+ 		CPE_SendNotifyAction(NOTIFY_ACTION_LEVEL_SAVED, 0);
+ 	}
+ }
+@@ -1513,6 +1707,11 @@ static void SaveLevelScreen_ContextRecreated(void* screen) {
+ #else
+ 	ButtonWidget_SetConst(&s->file,   "Save file...", &s->titleFont);
+ #endif
++#ifdef CC_TILE_ABOUT
++	/* Thunderbird Blocks tile: a tile's own storage goes with the visit, unless the host keeps worlds */
++	TextWidget_SetConst(&s->note1, Tile_HostKeepsWorlds ? "" : TILE_SAVE_NOTE1, &s->textFont);
++	TextWidget_SetConst(&s->note2, Tile_HostKeepsWorlds ? "" : TILE_SAVE_NOTE2, &s->textFont);
++#endif
+ }
+ 
+ static void SaveLevelScreen_Update(void* screen, float delta) {
+@@ -1524,7 +1723,13 @@ static void SaveLevelScreen_Layout(void* screen) {
+ 	struct SaveLevelScreen* s = (struct SaveLevelScreen*)screen;
+ 	Widget_SetLocation(&s->input, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -30);
+ 	Widget_SetLocation(&s->save,  ANCHOR_CENTRE, ANCHOR_CENTRE, 0,  20);
++#ifdef CC_TILE_ABOUT
++	Widget_SetLocation(&s->desc,  ANCHOR_CENTRE, ANCHOR_CENTRE, 0,  52);   /* clear of Download in a 360-high box */
++	Widget_SetLocation(&s->note1, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -84);
++	Widget_SetLocation(&s->note2, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -62);
++#else
+ 	Widget_SetLocation(&s->desc,  ANCHOR_CENTRE, ANCHOR_CENTRE, 0,  65);
++#endif
+ 
+ 	Widget_SetLocation(&s->file, ANCHOR_CENTRE, ANCHOR_MAX, 0, 70);
+ 	Menu_LayoutBack(&s->cancel);
+@@ -1547,6 +1752,10 @@ static void SaveLevelScreen_Init(void* screen) {
+ 	Menu_SelectWidget((struct Screen*)s, 3); /* s->input */
+ 
+ 	TextWidget_Add(s, &s->desc);
++#ifdef CC_TILE_ABOUT
++	TextWidget_Add(s, &s->note1);
++	TextWidget_Add(s, &s->note2);
++#endif
+ 	s->input.onscreenPlaceholder = "Map name";
+ 	s->input.base.OnTextChanged  = SaveLevelScreen_OnInputTextChanged;
+ 
+@@ -1582,6 +1791,9 @@ static void TexturePackScreen_EntryClick(void* screen, void* widget) {
+ 	TexturePack_SetDefault(&file);
+ 	TexturePack_Url.length = 0;
+ 	res = TexturePack_ExtractCurrent(true);
++#ifdef CC_TILE_PACKS
++	{ extern void Tile_PackChosen(const cc_string* file); Tile_PackChosen(&file); }
++#endif
+ 
+ 	CPE_SendNotifyAction(NOTIFY_ACTION_TEXTURE_PACK_CHANGED, NOTIFY_ACTION_VALUE__TEXTURE_CHANGE_FROM_USER);
+ 
+@@ -1599,10 +1811,24 @@ static void TexturePackScreen_FilterFiles(const cc_string* path, void* obj, int
+ 		Directory_Enum(path, obj, TexturePackScreen_FilterFiles);
+ 	} else if (String_CaselessEnds(path, &zip)) {
+ 		Utils_UNSAFE_TrimFirstDirectory(&relPath);
++#ifdef CC_TILE_PACKS
++		/* Thunderbird Blocks tile: default.zip is only the base the chosen pack is laid over (Storybook again) */
++		if (String_CaselessEqualsConst(&relPath, "default.zip")) return;
++#endif
+ 		StringsBuffer_Add((struct StringsBuffer*)obj, &relPath);
+ 	}
+ }
+ 
++#ifdef CC_TILE_PACKS
++/* Thunderbird Blocks tile: the list shows "Storybook", "Winter" (and any uploaded pack) without ".zip" */
++static void TexturePackScreen_UpdateEntry(struct ListScreen* s, struct ButtonWidget* button, const cc_string* text) {
++	static const cc_string zip = String_FromConst(".zip");
++	cc_string name = *text;
++	if (String_CaselessEnds(&name, &zip) && name.length > 4) name.length -= 4;
++	ButtonWidget_Set(button, &name, &s->font);
++}
++#endif
++
+ static void TexturePackScreen_LoadEntries(struct ListScreen* s) {
+ 	static const cc_string path = String_FromConst("texpacks");
+ 	Directory_Enum(&path, &s->entries, TexturePackScreen_FilterFiles);
+@@ -1616,6 +1842,9 @@ static void TexturePackScreen_UploadCallback(const cc_string* path) {
+ 
+ 	ListScreen_Reload(&ListScreen);
+ 	TexturePack_SetDefault(&relPath);
++#ifdef CC_TILE_PACKS
++	{ extern void Tile_PackChosen(const cc_string* file); Tile_PackChosen(&relPath); }
++#endif
+ #else
+ 	String_Copy(&TexturePack_Path, path);
+ #endif
+@@ -1650,6 +1879,9 @@ void TexturePackScreen_Show(void) {
+ 	s->EntryClick  = TexturePackScreen_EntryClick;
+ 	s->DoneClick   = Menu_SwitchPause;
+ 	s->UpdateEntry = ListScreen_UpdateEntry;
++#ifdef CC_TILE_PACKS
++	s->UpdateEntry = TexturePackScreen_UpdateEntry;
++#endif
+ 	ListScreen_Show();
+ }
+ 
+diff --git a/src/Screens.c b/src/Screens.c
+index 8fa06a53e..bcabdd0b8 100644
+--- a/src/Screens.c
++++ b/src/Screens.c
+@@ -2284,7 +2284,12 @@ static void DisconnectScreen_Init(void* screen) {
+ 	TextWidget_Add(s, &s->message);
+ 
+ 	ButtonWidget_Add(s, &s->reconnect, 300, DisconnectScreen_OnReconnect);
++#ifdef CC_TILE_ABOUT
++	/* Thunderbird Blocks tile: no dead "Quit game" (set up, but not on the screen) */
++	ButtonWidget_Init(&s->quit, 300, DisconnectScreen_OnQuit);
++#else
+ 	ButtonWidget_Add(s, &s->quit,      300, DisconnectScreen_OnQuit);
++#endif
+ 	if (!s->canReconnect) s->reconnect.flags = WIDGET_FLAG_DISABLED;
+ 
+ 	Game_SetMinFrameTime(1000 / 5.0f);
+diff --git a/src/TouchUI.c b/src/TouchUI.c
+index eeb7d0570..3cc982042 100644
+--- a/src/TouchUI.c
++++ b/src/TouchUI.c
+@@ -404,7 +404,12 @@ void TouchCtrlsScreen_Show(void) {
+ /*########################################################################################################################*
+ *-----------------------------------------------------TouchMoreScreen-----------------------------------------------------*
+ *#########################################################################################################################*/
++#ifdef CC_TILE_INPUT
++/* Thunderbird Blocks tile: no Screenshot or Fullscreen (a tile can't download a picture or go full screen in a post) */
++#define TOUCHMORE_BTNS 4
++#else
+ #define TOUCHMORE_BTNS 6
++#endif
+ static struct TouchMoreScreen {
+ 	Screen_Body
+ 	struct ButtonWidget back;
+@@ -413,6 +418,7 @@ static struct TouchMoreScreen {
+ 
+ static struct Widget* touchMore_widgets[TOUCHMORE_BTNS + 1];
+ 
++#ifndef CC_TILE_INPUT
+ static void TouchMore_Take(void* s, void* w) {
+ 	Gui_Remove((struct Screen*)&TouchMoreScreen);
+ 	Game_ScreenshotRequested = true;
+@@ -421,6 +427,7 @@ static void TouchMore_Screen(void* s, void* w) {
+ 	Gui_Remove((struct Screen*)&TouchMoreScreen);
+ 	Game_ToggleFullscreen();
+ }
++#endif
+ static void TouchMore_Ctrls(void* s, void* w) { TouchCtrlsScreen_Show(); }
+ static void TouchMore_Menu(void* s, void* w) {
+ 	Gui_Remove((struct Screen*)&TouchMoreScreen);
+@@ -436,12 +443,19 @@ static void TouchMore_Chat(void* s, void* w) {
+ static void TouchMore_Fog(void* s, void* w) { Game_CycleViewDistance(); }
+ 
+ static const struct SimpleButtonDesc touchMore_btns[TOUCHMORE_BTNS] = {
++#ifdef CC_TILE_INPUT
++	{ -102, -50, "Chat",       TouchMore_Chat   },
++	{  102, -50, "Fog",        TouchMore_Fog    },
++	{    0,   0, "Controls",   TouchMore_Ctrls  },
++	{    0,  50, "Main menu",  TouchMore_Menu   }
++#else
+ 	{ -102, -50, "Screenshot", TouchMore_Take   },
+ 	{ -102,   0, "Fullscreen", TouchMore_Screen },
+ 	{  102, -50, "Chat",       TouchMore_Chat   },
+ 	{  102,   0, "Fog",        TouchMore_Fog    },
+ 	{    0,  50, "Controls",   TouchMore_Ctrls  },
+ 	{    0, 100, "Main menu",  TouchMore_Menu   }
++#endif
+ };
+ 
+ static void TouchMoreScreen_ContextRecreated(void* screen) {
+@@ -467,8 +481,13 @@ static void TouchMoreScreen_Init(void* screen) {
+ 	s->numWidgets  = 0;
+ 	s->maxWidgets  = Array_Elems(touchMore_widgets);
+ 
++#ifdef CC_TILE_INPUT
++	Menu_AddButtons(s,  s->btns,     195, touchMore_btns,     2);
++	Menu_AddButtons(s,  s->btns + 2, 400, touchMore_btns + 2, 2);
++#else
+ 	Menu_AddButtons(s,  s->btns,     195, touchMore_btns,     4);
+ 	Menu_AddButtons(s,  s->btns + 4, 400, touchMore_btns + 4, 2);
++#endif
+ 	ButtonWidget_Add(s, &s->back,    400, TouchMore_Game);
+ 
+ 	s->maxVertices = Screen_CalcDefaultMaxVertices(s);
+@@ -735,7 +754,12 @@ static void TouchScreen_Layout(void* screen) {
+ 	TouchScreen_LayoutOnscreen(s, ANCHOR_MAX);
+ 	Widget_SetLocation(&s->more, ANCHOR_CENTRE, ANCHOR_MIN, 0, 10);
+ 
++#ifdef CC_TILE_INPUT
++	/* Thunderbird Blocks tile: higher, so a thumb on the pad's bottom wedge doesn't touch the hotbar */
++	Widget_SetLocation(&s->thumbstick, ANCHOR_MIN, ANCHOR_MAX, 30, 20);
++#else
+ 	Widget_SetLocation(&s->thumbstick, ANCHOR_MIN, ANCHOR_MAX, 30, 5);
++#endif
+ 	s->thumbstick.yOffset += height;
+ 	s->thumbstick.scale = scale;
+ 	Widget_Layout(&s->thumbstick);
+diff --git a/src/webclient/Tile_Web.c b/src/webclient/Tile_Web.c
+new file mode 100644
+index 000000000..05838d13c
+--- /dev/null
++++ b/src/webclient/Tile_Web.c
+@@ -0,0 +1,644 @@
++/* Block sandbox tile: the C half of the "worlds as plain bytes" connection point.
++   The page writes a world file into the in-memory filesystem, then calls this to load it.
++   Not part of upstream ClassiCube. */
++#include "../Core.h"
++#include "../Constants.h"
++#include "../String_.h"
++#include "../Formats.h"
++#include "../Server.h"
++#include <emscripten/emscripten.h>
++
++EMSCRIPTEN_KEEPALIVE int Tile_LoadWorld(const char* src) {
++	cc_string path; char buffer[FILENAME_SIZE];
++	String_InitArray(path, buffer);
++	String_AppendUtf8(&path, src, String_Length(src));
++	return (int)Map_LoadFrom(&path);
++}
++
++/* Thunderbird Blocks tile: name the world singleplayer starts in (instead of generating one).
++   Called by the page from Module.tileBeforeStart, after it has written the file. */
++EMSCRIPTEN_KEEPALIVE void Tile_SetStartWorld(const char* src) {
++	SP_AutoloadMap.length = 0;
++	String_AppendUtf8(&SP_AutoloadMap, src, String_Length(src));
++}
++
++/* Thunderbird Blocks tile: whether the host keeps the worlds it is handed (its welcome said worlds: true).
++   When it doesn't, the save screen says a save lasts for this visit only. Set by the page before the game starts. */
++cc_bool Tile_HostKeepsWorlds;
++EMSCRIPTEN_KEEPALIVE void Tile_SetHostKeepsWorlds(int keeps) { Tile_HostKeepsWorlds = keeps != 0; }
++
++/* Thunderbird Blocks tile: Play in Raku (About screen). The page decides whether to offer Raku
++   (not when the tile is already in Raku) and opens it; it answers 0 when the browser refused the new tab. */
++EM_JS(int, tile_js_raku_state, (void), {
++	try { return Module.tileRaku ? (Module.tileRaku.state() | 0) : 0; } catch (e) { return 0; }
++});
++EM_JS(int, tile_js_open_raku, (void), {
++	try { return Module.tileRaku && Module.tileRaku.open() ? 1 : 0; } catch (e) { return 0; }
++});
++int Tile_RakuState(void) { return tile_js_raku_state(); }
++int Tile_OpenRaku(void)  { return tile_js_open_raku(); }
++
++/* Thunderbird Blocks tile: music. The game decides everything (which kinds the player chose, the Music volume, when
++   the next piece starts, pausing); the page only plays what it is told (Module.tileMusic in tile-host.js).
++   Nothing starts before the page has had the player's first click or key (browsers need one before sound), then
++   the first piece comes 20 to 40 s later and after that 2 to 7 minutes apart (ClassiCube's own range, from the
++   options music-mindelay / music-maxdelay). Opening a menu or leaving the tile fades the music out where it is;
++   coming back fades it in from the same spot. */
++#include "../Audio.h"
++#include "../Options.h"
++#include "../Game.h"
++#include "../Gui.h"
++#include "../Window.h"
++#include "../ExtMath.h"
++
++#define TILE_OPT_MUSIC "tile-music"
++/* The choices on the Misc options screen, in the order a click cycles through them */
++const char* const Tile_MusicNames[] = { "Both", "Folk", "Ambient", "Off" };
++static const int tileMusicKinds[]   = { 3, 1, 2, 0 };   /* bit 1: folk, bit 2: ambient */
++
++enum { MUSIC_WAIT_CLICK, MUSIC_FIRST, MUSIC_PLAYING, MUSIC_GAP, MUSIC_OFF };
++static int musicChoice, musicVolume, musicPhase, musicKind, musicLast = -1;
++static int musicPausedSent = -1, musicVolumeSent = -1;
++static int musicFirstMin = 20, musicFirstMax = 40, musicGapMin = 120, musicGapMax = 420;
++static double musicNow, musicNextAt;
++static RNGState musicRnd;
++
++EM_JS(int, tile_js_music_unlocked, (void), {
++	try { return Module.tileMusic && Module.tileMusic.unlocked() ? 1 : 0; } catch (e) { return 0; }
++});
++EM_JS(int, tile_js_music_count, (int kind), {
++	try { return Module.tileMusic ? (Module.tileMusic.count(kind) | 0) : 0; } catch (e) { return 0; }
++});
++EM_JS(void, tile_js_music_play, (int kind, int index), {
++	try { Module.tileMusic && Module.tileMusic.play(kind, index); } catch (e) { }
++});
++EM_JS(int, tile_js_music_playing, (void), {
++	try { return Module.tileMusic && Module.tileMusic.playing() ? 1 : 0; } catch (e) { return 0; }
++});
++EM_JS(void, tile_js_music_stop, (void), {
++	try { Module.tileMusic && Module.tileMusic.stop(); } catch (e) { }
++});
++EM_JS(void, tile_js_music_paused, (int paused), {
++	try { Module.tileMusic && Module.tileMusic.paused(!!paused); } catch (e) { }
++});
++EM_JS(void, tile_js_music_volume, (int volume), {
++	try { Module.tileMusic && Module.tileMusic.volume(volume); } catch (e) { }
++});
++
++static void Tile_MusicWait(int min, int max) { musicNextAt = musicNow + Random_Range(&musicRnd, min, max + 1); }
++
++static void Tile_MusicStart(int kinds) {
++	int kind, i, n, count = 0, pick, picked = -1, pickedKind = 0;
++	int all[64], allKind[64];
++	for (kind = 1; kind <= 2; kind++) {
++		if (!(kinds & kind)) continue;
++		n = tile_js_music_count(kind);
++		for (i = 0; i < n && count < 64; i++) { all[count] = kind * 100 + i; allKind[count] = kind; count++; }
++	}
++	if (!count) { musicPhase = MUSIC_GAP; Tile_MusicWait(musicGapMin, musicGapMax); return; }
++
++	/* never the same piece twice in a row, when there is another to choose */
++	pick = Random_Next(&musicRnd, count);
++	if (count > 1 && all[pick] == musicLast) pick = (pick + 1 + Random_Next(&musicRnd, count - 1)) % count;
++	picked = all[pick]; pickedKind = allKind[pick];
++
++	musicLast  = picked;
++	musicKind  = pickedKind;
++	musicPhase = MUSIC_PLAYING;
++	tile_js_music_play(pickedKind, picked % 100);
++}
++
++static void Tile_MusicTick(struct ScheduledTask* task) {
++	int kinds  = tileMusicKinds[musicChoice];
++	int paused = Gui_GetScreen(GUI_PRIORITY_MENU) != NULL || !Window_Main.Focused;
++	musicNow  += task->interval;
++
++	if (paused != musicPausedSent)      { tile_js_music_paused(paused);      musicPausedSent = paused; }
++	if (musicVolume != musicVolumeSent) { tile_js_music_volume(musicVolume); musicVolumeSent = musicVolume; }
++
++	if (musicPhase == MUSIC_WAIT_CLICK) {
++		if (tile_js_music_unlocked()) { musicPhase = MUSIC_FIRST; Tile_MusicWait(musicFirstMin, musicFirstMax); }
++		return;
++	}
++	if (!kinds || !musicVolume) {
++		if (musicPhase == MUSIC_PLAYING) tile_js_music_stop();
++		musicPhase = MUSIC_OFF;
++		return;
++	}
++
++	switch (musicPhase) {
++	case MUSIC_OFF:     /* turned on again: as after the first click */
++		musicPhase = MUSIC_FIRST; Tile_MusicWait(musicFirstMin, musicFirstMax);
++		break;
++	case MUSIC_FIRST:
++	case MUSIC_GAP:
++		if (!paused && musicNow >= musicNextAt) Tile_MusicStart(kinds);
++		break;
++	case MUSIC_PLAYING:
++		if (!(kinds & musicKind)) {   /* the player chose the other kind: let this piece go */
++			tile_js_music_stop();
++			musicPhase = MUSIC_FIRST; Tile_MusicWait(musicFirstMin, musicFirstMax);
++		} else if (!tile_js_music_playing()) {
++			musicPhase = MUSIC_GAP; Tile_MusicWait(musicGapMin, musicGapMax);
++		}
++		break;
++	}
++}
++
++void Tile_MusicInit(void) {
++	musicChoice = Options_GetInt(TILE_OPT_MUSIC, 0, 3, 0);
++	musicGapMin = Options_GetInt(OPT_MIN_MUSIC_DELAY, 0, 3600, 120);
++	musicGapMax = Options_GetInt(OPT_MAX_MUSIC_DELAY, 0, 3600, 420);
++	if (musicGapMax < musicGapMin) musicGapMax = musicGapMin;
++	Random_SeedFromCurrentTime(&musicRnd);
++	ScheduledTask_Add(0.25, Tile_MusicTick);
++}
++void Tile_MusicSetVolume(int volume) { musicVolume = volume; }
++int  Tile_MusicGetChoice(void)       { return musicChoice; }
++EMSCRIPTEN_KEEPALIVE void Tile_MusicSetChoice(int choice) {
++	musicChoice = choice;
++	Options_SetInt(TILE_OPT_MUSIC, choice);
++}
++
++/* For the checks (check_blocks.py): shorter waits, so a test needn't sit through minutes of quiet. */
++EMSCRIPTEN_KEEPALIVE void Tile_MusicTestTimes(int firstMin, int firstMax, int gapMin, int gapMax) {
++	musicFirstMin = firstMin; musicFirstMax = firstMax; musicGapMin = gapMin; musicGapMax = gapMax;
++	if (musicPhase == MUSIC_FIRST) Tile_MusicWait(firstMin, firstMax);
++	if (musicPhase == MUSIC_GAP)   Tile_MusicWait(gapMin, gapMax);
++}
++
++/* Thunderbird Blocks tile: worlds as records (round 7, stage 3). When the game saves a world, the page asks for a
++   poster: the next frame's 3D view, without the held block, copied before the menus are drawn (Game.c). And the
++   world's size in blocks, which the host records beside the file. */
++#include "../World.h"
++cc_bool Tile_PosterWanted;
++EMSCRIPTEN_KEEPALIVE void Tile_RequestPoster(void) { Tile_PosterWanted = true; }
++EM_JS(void, tile_js_poster, (void), {
++	try { if (Module.tileWorlds && Module.tileWorlds.poster) Module.tileWorlds.poster(); } catch (e) { }
++});
++void Tile_TakePoster(void) { Tile_PosterWanted = false; tile_js_poster(); }
++EMSCRIPTEN_KEEPALIVE int Tile_WorldSizeX(void) { return World.Width;  }
++EMSCRIPTEN_KEEPALIVE int Tile_WorldSizeY(void) { return World.Height; }
++EMSCRIPTEN_KEEPALIVE int Tile_WorldSizeZ(void) { return World.Length; }
++
++/* Thunderbird Blocks tile, round 8 (CC_TILE_BLOCKS): our own blocks, added to every single-player world as it opens
++   (Soria Moria, a generated level, a world uploaded or handed in by the host), unless the world already defines them
++   (or uses those ids for blocks of its own). Their definitions are then saved inside the world's file like any custom
++   block (Formats.c, Cw_Save), so the blocks travel with the world: through Raku, into copies, and into plain ClassiCube.
++     66  the light block: a sprite each pack draws its own way (Storybook a torch, Winter a lantern; terrain slot 96);
++         walk-through; warm light (ClassiCube's "lava" light, #FFEBC6 by default) at level 14 in Fancy lighting
++     67  the portal pane facing north-south (Coords x 7..9: thin, 2 of 16)  } one entry in the inventory (67); the game's
++     68  the portal pane facing west-east  (Coords z 7..9)                   } auto-rotate places the one that suits the
++         way the player faces. Faces: terrain slot 97 on the broad sides, 98 elsewhere; see-through; walk-through;
++         a soft white ("lamp") glow at level 6. Placing panes does nothing yet: portals come alive later. */
++#ifdef CC_TILE_BLOCKS
++#include "../Block.h"
++#include "../Event.h"
++#include "../Inventory.h"
++#include "../Audio.h"
++
++#define TILE_BLOCK_LIGHT    66
++#define TILE_BLOCK_PANE_NS  67
++#define TILE_BLOCK_PANE_WE  68
++#define TILE_TEX_LIGHT      96
++#define TILE_TEX_PANE       97
++#define TILE_TEX_PANE_EDGE  98
++#define TILE_LIGHT_NAME     "Torch"
++#define TILE_PANE_NAME      "Portal pane"
++
++static void Tile_DefineBlock(BlockID b, const char* name, int draw, int sprite, const int* tex,
++							 const int* minBB, const int* maxBB, cc_uint8 fullBright, int sound) {
++	cc_string str = String_FromReadonly(name);
++	int i;
++	Block_ResetProps(b);
++	Block_SetName(b, &str);
++	Blocks.Collide[b]         = COLLIDE_NONE;
++	Blocks.SpeedMultiplier[b] = 1.0f;
++	Blocks.BlocksLight[b]     = false;
++	Blocks.Brightness[b]      = Block_ReadBrightness(fullBright);
++	Blocks.DigSounds[b]       = sound;
++	Blocks.StepSounds[b]      = sound == SOUND_GLASS ? SOUND_STONE : sound;
++	Blocks.FogDensity[b]      = 0.0f;
++	Blocks.Draw[b]            = sprite ? DRAW_SPRITE : draw;
++	Blocks.SpriteOffset[b]    = 0;
++	Block_Tex(b, FACE_YMAX) = tex[0]; Block_Tex(b, FACE_YMIN) = tex[1];
++	Block_Tex(b, FACE_XMIN) = tex[2]; Block_Tex(b, FACE_XMAX) = tex[3];
++	Block_Tex(b, FACE_ZMIN) = tex[4]; Block_Tex(b, FACE_ZMAX) = tex[5];
++	Blocks.MinBB[b].x = minBB[0] / 16.0f; Blocks.MinBB[b].y = minBB[1] / 16.0f; Blocks.MinBB[b].z = minBB[2] / 16.0f;
++	Blocks.MaxBB[b].x = maxBB[0] / 16.0f; Blocks.MaxBB[b].y = maxBB[1] / 16.0f; Blocks.MaxBB[b].z = maxBB[2] / 16.0f;
++	Blocks.CanPlace[b] = true; Blocks.CanDelete[b] = true;
++	Block_DefineCustom(b, true);
++}
++
++static void Tile_AddOurBlocks(void* obj) {
++	static const int texLight[6] = { TILE_TEX_LIGHT, TILE_TEX_LIGHT, TILE_TEX_LIGHT, TILE_TEX_LIGHT, TILE_TEX_LIGHT, TILE_TEX_LIGHT };
++	static const int texNS[6] = { TILE_TEX_PANE_EDGE, TILE_TEX_PANE_EDGE, TILE_TEX_PANE, TILE_TEX_PANE, TILE_TEX_PANE_EDGE, TILE_TEX_PANE_EDGE };
++	static const int texWE[6] = { TILE_TEX_PANE_EDGE, TILE_TEX_PANE_EDGE, TILE_TEX_PANE_EDGE, TILE_TEX_PANE_EDGE, TILE_TEX_PANE, TILE_TEX_PANE };
++	static const int cubeMin[3] = { 0, 0, 0 }, cubeMax[3] = { 16, 16, 16 };
++	static const int nsMin[3] = { 7, 0, 0 }, nsMax[3] = { 9, 16, 16 };
++	static const int weMin[3] = { 0, 0, 7 }, weMax[3] = { 16, 16, 9 };
++	if (!Server.IsSinglePlayer || !Game_AllowCustomBlocks) return;
++
++	/* 0x80 | 14: modern brightness, "lava" (warm) light, level 14.  0x80 | 0x40 | 6: "lamp" (white) light, level 6. */
++	if (!Block_IsCustomDefined(TILE_BLOCK_LIGHT))
++		Tile_DefineBlock(TILE_BLOCK_LIGHT, TILE_LIGHT_NAME, DRAW_SPRITE, true, texLight, cubeMin, cubeMax, 0x80 | 14, SOUND_WOOD);
++	if (!Block_IsCustomDefined(TILE_BLOCK_PANE_NS) && !Block_IsCustomDefined(TILE_BLOCK_PANE_WE)) {
++		Tile_DefineBlock(TILE_BLOCK_PANE_NS, TILE_PANE_NAME "-NS", DRAW_TRANSLUCENT, false, texNS, nsMin, nsMax, 0xC6, SOUND_GLASS);
++		Tile_DefineBlock(TILE_BLOCK_PANE_WE, TILE_PANE_NAME "-WE", DRAW_TRANSLUCENT, false, texWE, weMin, weMax, 0xC6, SOUND_GLASS);
++	}
++	/* one pane in the inventory (a world saved earlier brings both definitions back, so this runs every time) */
++	{
++		cc_string ns = Block_UNSAFE_GetName(TILE_BLOCK_PANE_NS);
++		cc_string want = String_FromConst(TILE_PANE_NAME "-NS");
++		if (String_Equals(&ns, &want)) Inventory_Remove(TILE_BLOCK_PANE_WE);
++	}
++}
++
++void Tile_BlocksInit(void) {
++	Event_Register_(&WorldEvents.MapLoaded, NULL, Tile_AddOurBlocks);
++}
++#endif
++
++/* Thunderbird Blocks tile, round 8 (CC_TILE_PACKS): the packs that ship in the tile (Storybook and Winter) are written
++   by the page into texpacks/ before the game starts; the player picks one in "Change texture pack" (the game keeps the
++   choice as the option defaulttexpack). The page hears of every choice (so a host such as Raku can remember it, since
++   in Raku the tile's own storage starts empty on every load), and can switch the pack itself (a host's remembered
++   choice, or a world that names its pack). */
++#ifdef CC_TILE_PACKS
++#include "../TexturePack.h"
++EM_JS(void, tile_js_pack_chosen, (const char* file), {
++	try { if (Module.tilePackChosen) Module.tilePackChosen(UTF8ToString(file)); } catch (e) { }
++});
++void Tile_PackChosen(const cc_string* file) {
++	char buffer[FILENAME_SIZE + 1];
++	int n = String_CopyToRaw(buffer, FILENAME_SIZE, file);
++	buffer[n] = '\0';
++	tile_js_pack_chosen(buffer);
++}
++EMSCRIPTEN_KEEPALIVE void Tile_SetPack(const char* src) {
++	cc_string file; char buffer[FILENAME_SIZE];
++	String_InitArray(file, buffer);
++	String_AppendUtf8(&file, src, String_Length(src));
++	TexturePack_SetDefault(&file);
++	TexturePack_Url.length = 0;
++	TexturePack_ExtractCurrent(true);
++}
++#endif
++
++/* Thunderbird Blocks tile, round 9 (CC_TILE_PORTALS): gateways. Touching portal panes of the same kind (67 the
++   north-south pane, 68 the west-east pane, recognised by their names, so a world using those ids for blocks of its
++   own has no gateways) form one gateway. The game finds them and tells the page (Module.tilePortals): the list after
++   a world opens and when it is saved, and the moment the player walks into one (with whether the world has changed
++   since it was opened or last saved). The host (Raku) names the gateways and decides where they lead; the page can
++   ask the game to put the player one step out from a gateway (arriving through it, or staying). The rules are the
++   same as build/portal_worlds.py's, which both the tile and Raku are checked against. */
++#ifdef CC_TILE_PORTALS
++#include "../Block.h"
++#include "../Event.h"
++#include "../Entity.h"
++#include "../Chat.h"
++#include "../Inventory.h"
++#include "../Platform.h"
++#include "../Funcs.h"
++#include <stdlib.h>
++
++#define TILE_MAX_GATES 64
++#define TILE_AXIS_NS 1
++#define TILE_AXIS_WE 2
++struct TileGate { int min[3], max[3], axis; };
++
++static cc_bool paneNS, paneWE;          /* whether 67 / 68 are our panes in this world */
++static cc_uint8* gateSeen;  static int gateSeenBits;
++static int* gateStack;      static int gateStackCap;
++static int wasInside, insideFresh = true, tileChanged;
++static IVec3 lastFeet;   /* the player's block on the last tick: a pane placed there isn't walked into */
++static cc_bool arrivePending; static struct TileGate arriveBox;
++
++static int Tile_PaneAxis(BlockID b) {
++	if (b == 67 && paneNS) return TILE_AXIS_NS;
++	if (b == 68 && paneWE) return TILE_AXIS_WE;
++	return 0;
++}
++static cc_bool Tile_NameIs(BlockID b, const char* want) {
++	cc_string name = Block_UNSAFE_GetName(b);
++	cc_string w    = String_FromReadonly(want);
++	return Block_IsCustomDefined(b) && String_Equals(&name, &w);
++}
++static void Tile_FindPaneKinds(void) {
++	paneNS = Tile_NameIs(67, "Portal pane-NS");
++	paneWE = Tile_NameIs(68, "Portal pane-WE");
++}
++
++static cc_bool Tile_SeenReset(void) {
++	int bytes = (World.Volume + 7) / 8;
++	if (bytes > gateSeenBits) {
++		cc_uint8* p = (cc_uint8*)realloc(gateSeen, bytes);
++		if (!p) return false;
++		gateSeen = p; gateSeenBits = bytes;
++	}
++	Mem_Set(gateSeen, 0, bytes);
++	return true;
++}
++#define SEEN(i)    (gateSeen[(i) >> 3] & (1 << ((i) & 7)))
++#define SEE(i)     (gateSeen[(i) >> 3] |= (1 << ((i) & 7)))
++
++/* one gateway: every pane of the same kind reachable from (x, y, z) through faces */
++static cc_bool Tile_Flood(int x, int y, int z, struct TileGate* g) {
++	int axis = Tile_PaneAxis(World_GetBlock(x, y, z)), n = 0, i, cx, cy, cz, d;
++	static const int dx[6] = { 1, -1, 0, 0, 0, 0 }, dy[6] = { 0, 0, 1, -1, 0, 0 }, dz[6] = { 0, 0, 0, 0, 1, -1 };
++	if (!axis) return false;
++	g->axis = axis;
++	g->min[0] = g->max[0] = x; g->min[1] = g->max[1] = y; g->min[2] = g->max[2] = z;
++	i = World_Pack(x, y, z); SEE(i);
++	if (!gateStackCap) { gateStackCap = 1024; gateStack = (int*)malloc(gateStackCap * sizeof(int)); if (!gateStack) { gateStackCap = 0; return false; } }
++	gateStack[n++] = i;
++	while (n) {
++		i = gateStack[--n];
++		cx = i % World.Width; cz = (i / World.Width) % World.Length; cy = i / World.OneY;
++		if (cx < g->min[0]) g->min[0] = cx; if (cx > g->max[0]) g->max[0] = cx;
++		if (cy < g->min[1]) g->min[1] = cy; if (cy > g->max[1]) g->max[1] = cy;
++		if (cz < g->min[2]) g->min[2] = cz; if (cz > g->max[2]) g->max[2] = cz;
++		for (d = 0; d < 6; d++) {
++			int nx = cx + dx[d], ny = cy + dy[d], nz = cz + dz[d], j;
++			if (!World_Contains(nx, ny, nz)) continue;
++			j = World_Pack(nx, ny, nz);
++			if (SEEN(j) || Tile_PaneAxis(World_GetBlock(nx, ny, nz)) != axis) continue;
++			SEE(j);
++			if (n == gateStackCap) {
++				int* p = (int*)realloc(gateStack, gateStackCap * 2 * sizeof(int));
++				if (!p) return true;   /* out of memory: the box found so far */
++				gateStack = p; gateStackCap *= 2;
++			}
++			gateStack[n++] = j;
++		}
++	}
++	return true;
++}
++
++static int Tile_CompareGates(const void* a, const void* b) {
++	const struct TileGate* p = (const struct TileGate*)a; const struct TileGate* q = (const struct TileGate*)b;
++	if (p->min[0] != q->min[0]) return p->min[0] - q->min[0];
++	if (p->min[2] != q->min[2]) return p->min[2] - q->min[2];
++	if (p->min[1] != q->min[1]) return p->min[1] - q->min[1];
++	return p->axis - q->axis;
++}
++
++static struct TileGate tileGates[TILE_MAX_GATES];
++/* every gateway in the world, in the shared order (smallest x, then z, then y, then kind); at most TILE_MAX_GATES */
++static int Tile_FindGates(void) {
++	int i, count = 0, x, y, z;
++	struct TileGate g;
++	if (!World.Loaded || !World.Blocks || (!paneNS && !paneWE)) return 0;
++	if (!Tile_SeenReset()) return 0;
++	for (i = 0; i < World.Volume; i++) {
++		BlockID b = World_GetRawBlock(i);
++		if ((b != 67 && b != 68) || SEEN(i) || !Tile_PaneAxis(b)) continue;
++		x = i % World.Width; z = (i / World.Width) % World.Length; y = i / World.OneY;
++		if (!Tile_Flood(x, y, z, &g)) continue;
++		if (count < TILE_MAX_GATES) tileGates[count++] = g;
++		else {   /* keep the first TILE_MAX_GATES in the shared order */
++			qsort(tileGates, count, sizeof(g), Tile_CompareGates);
++			if (Tile_CompareGates(&g, &tileGates[count - 1]) < 0) tileGates[count - 1] = g;
++		}
++	}
++	qsort(tileGates, count, sizeof(struct TileGate), Tile_CompareGates);
++	return count;
++}
++
++EM_JS(void, tile_js_gateways, (const int* data, int count), {
++	try {
++		if (!Module.tilePortals || !Module.tilePortals.found) return;
++		var list = [], i, o;
++		for (i = 0; i < count; i++) {
++			o = (data >> 2) + i * 7;
++			list.push({ box: { min: [HEAP32[o], HEAP32[o + 1], HEAP32[o + 2]], max: [HEAP32[o + 3], HEAP32[o + 4], HEAP32[o + 5]] },
++				axis: HEAP32[o + 6] === 1 ? 'ns' : 'we' });
++		}
++		Module.tilePortals.found(list);
++	} catch (e) { }
++});
++static void Tile_ReportGates(void) {
++	static int data[TILE_MAX_GATES * 7];
++	int i, count = Tile_FindGates();
++	for (i = 0; i < count; i++) {
++		data[i * 7 + 0] = tileGates[i].min[0]; data[i * 7 + 1] = tileGates[i].min[1]; data[i * 7 + 2] = tileGates[i].min[2];
++		data[i * 7 + 3] = tileGates[i].max[0]; data[i * 7 + 4] = tileGates[i].max[1]; data[i * 7 + 5] = tileGates[i].max[2];
++		data[i * 7 + 6] = tileGates[i].axis;
++	}
++	tile_js_gateways(data, count);
++}
++/* the page asks again when the world is saved (the gateways may have changed since it opened) */
++EMSCRIPTEN_KEEPALIVE void Tile_ReportGateways(void) { Tile_ReportGates(); }
++
++/* ---- Unsaved changes (G7): on at the first block placed or broken, off when a world opens or is saved ---- */
++static void Tile_OnBlockChanged(void* obj, IVec3 coords, BlockID old, BlockID now) { tileChanged = true; }
++EMSCRIPTEN_KEEPALIVE int  Tile_Changed(void)      { return tileChanged; }
++EMSCRIPTEN_KEEPALIVE void Tile_ClearChanged(void) { tileChanged = false; }
++
++/* ---- Notes: one line in the game's chat ---- */
++EMSCRIPTEN_KEEPALIVE void Tile_Note(const char* text) {
++	cc_string str; char buffer[STRING_SIZE * 2];
++	String_InitArray(str, buffer);
++	String_AppendUtf8(&str, text, String_Length(text));
++	Chat_Add(&str);
++}
++
++/* ---- Arriving (G3): one step out from a gateway, on a side with room, facing away ---- */
++static int Tile_Solid(int x, int y, int z) {   /* 1 solid, 0 not, -1 outside the world's sides */
++	if (!World_ContainsXZ(x, z)) return -1;
++	if (y < 0) return 1;
++	if (y >= World.Height) return 0;
++	return Blocks.Collide[World_GetBlock(x, y, z)] == COLLIDE_SOLID;
++}
++static cc_bool Tile_Room(int ax, int az, int bx, int bz, int y) {   /* every column from (ax, az) to (bx, bz) */
++	int x, z;
++	for (x = ax; x <= bx; x++) for (z = az; z <= bz; z++) {
++		if (Tile_Solid(x, y - 1, z) != 1 || Tile_Solid(x, y, z) != 0 || Tile_Solid(x, y + 1, z) != 0) return false;
++	}
++	return true;
++}
++/* the gateway the host means: the panes inside the box it names (the world may have changed since) */
++static cc_bool Tile_GateAt(const struct TileGate* want, struct TileGate* g) {
++	int x, y, z;
++	if (!World.Loaded || !World.Blocks) return false;
++	Tile_FindPaneKinds();
++	for (y = want->min[1]; y <= want->max[1]; y++)
++	for (z = want->min[2]; z <= want->max[2]; z++)
++	for (x = want->min[0]; x <= want->max[0]; x++) {
++		int axis;
++		if (!World_Contains(x, y, z)) continue;
++		axis = Tile_PaneAxis(World_GetBlock(x, y, z));
++		if (!axis || (want->axis && axis != want->axis)) continue;
++		if (!Tile_SeenReset()) return false;
++		return Tile_Flood(x, y, z, g);
++	}
++	return false;
++}
++static void Tile_PlaceAt(float x, float y, float z, float yaw) {
++	struct LocalPlayer* p = Entities.CurPlayer;
++	struct LocationUpdate u = { 0 };
++	u.flags = LU_HAS_POS | LU_HAS_YAW | LU_HAS_PITCH | LU_POS_ABSOLUTE_INSTANT;
++	u.pos.x = x; u.pos.y = y; u.pos.z = z; u.yaw = yaw; u.pitch = 0.0f;
++	p->Base.VTABLE->SetLocation(&p->Base, &u);
++	p->Base.Velocity.x = 0; p->Base.Velocity.y = 0; p->Base.Velocity.z = 0;
++}
++#define Tile_Floor(v) ((int)((v) < 0 ? (v) - 0.999999f : (v)))
++static cc_bool Tile_StepOut(const struct TileGate* g) {
++	struct LocalPlayer* p = Entities.CurPlayer;
++	float c, side[2], d[2], sx = p->Spawn.x, sz = p->Spawn.z;
++	int y = g->min[1], lo, hi, s, ok[2], best = -1;
++	float yaw[2];
++	if (g->axis == TILE_AXIS_WE) {
++		c = (g->min[0] + g->max[0] + 1) / 2.0f; lo = Tile_Floor(c - 0.3f); hi = Tile_Floor(c + 0.3f);
++		side[0] = g->min[2] - 1; side[1] = g->max[2] + 1; yaw[0] = 0.0f; yaw[1] = 180.0f;
++		for (s = 0; s < 2; s++) {
++			ok[s] = Tile_Room(lo, (int)side[s], hi, (int)side[s], y);
++			d[s]  = (c - sx) * (c - sx) + (side[s] + 0.5f - sz) * (side[s] + 0.5f - sz);
++		}
++	} else {
++		c = (g->min[2] + g->max[2] + 1) / 2.0f; lo = Tile_Floor(c - 0.3f); hi = Tile_Floor(c + 0.3f);
++		side[0] = g->min[0] - 1; side[1] = g->max[0] + 1; yaw[0] = 270.0f; yaw[1] = 90.0f;
++		for (s = 0; s < 2; s++) {
++			ok[s] = Tile_Room((int)side[s], lo, (int)side[s], hi, y);
++			d[s]  = (side[s] + 0.5f - sx) * (side[s] + 0.5f - sx) + (c - sz) * (c - sz);
++		}
++	}
++	if (ok[0] && ok[1]) best = d[1] < d[0] ? 1 : 0;
++	else if (ok[0]) best = 0;
++	else if (ok[1]) best = 1;
++	if (best < 0) return false;
++	if (g->axis == TILE_AXIS_WE) Tile_PlaceAt(c, (float)y, side[best] + 0.5f, yaw[best]);
++	else                         Tile_PlaceAt(side[best] + 0.5f, (float)y, c, yaw[best]);
++	return true;
++}
++
++EM_JS(void, tile_js_arrived, (int placed), {
++	try { if (Module.tilePortals && Module.tilePortals.arrived) Module.tilePortals.arrived(!!placed); } catch (e) { }
++});
++/* The page names the gateway a traveller arrives through, before handing the world over (or, with the world already
++   open, to put the player one step out: "Stay"). axis 0: either kind. Applied on the next tick after the world is in
++   place; the page hears whether it worked (no room, or the gateway gone: the player stays at the start point). */
++EMSCRIPTEN_KEEPALIVE void Tile_SetArrival(int x0, int y0, int z0, int x1, int y1, int z1, int axis) {
++	arriveBox.min[0] = x0; arriveBox.min[1] = y0; arriveBox.min[2] = z0;
++	arriveBox.max[0] = x1; arriveBox.max[1] = y1; arriveBox.max[2] = z1;
++	arriveBox.axis = axis; arrivePending = true;
++}
++
++/* ---- Walking into a gateway ---- */
++EM_JS(void, tile_js_entered, (const int* d, int changed, float yaw), {
++	try {
++		if (!Module.tilePortals || !Module.tilePortals.entered) return;
++		var o = d >> 2;
++		Module.tilePortals.entered({ box: { min: [HEAP32[o], HEAP32[o + 1], HEAP32[o + 2]], max: [HEAP32[o + 3], HEAP32[o + 4], HEAP32[o + 5]] },
++			axis: HEAP32[o + 6] === 1 ? 'ns' : 'we', at: [HEAP32[o + 7], HEAP32[o + 8], HEAP32[o + 9]], yaw: yaw, changed: !!changed });
++	} catch (e) { }
++});
++static int Tile_PaneHere(IVec3* at) {
++	struct LocalPlayer* p = Entities.CurPlayer;
++	int x = Tile_Floor(p->Base.Position.x), y = Tile_Floor(p->Base.Position.y), z = Tile_Floor(p->Base.Position.z), dy;
++	for (dy = 0; dy < 2; dy++) {   /* the feet's block and the head's */
++		if (!World_Contains(x, y + dy, z)) continue;
++		if (Tile_PaneAxis(World_GetBlock(x, y + dy, z))) { at->x = x; at->y = y + dy; at->z = z; return 1; }
++	}
++	return 0;
++}
++static void Tile_PortalTick(struct ScheduledTask* task) {
++	IVec3 at, feet; int inside, moved; struct TileGate g;
++	if (!World.Loaded || !World.Blocks || !Entities.CurPlayer) return;
++	if (arrivePending) {
++		cc_bool placed = false;
++		arrivePending = false;
++		if (Tile_GateAt(&arriveBox, &g)) placed = Tile_StepOut(&g);
++		insideFresh = true;
++		tile_js_arrived(placed);
++	}
++	inside = Tile_PaneHere(&at);
++	feet.x = Tile_Floor(Entities.CurPlayer->Base.Position.x); feet.y = Tile_Floor(Entities.CurPlayer->Base.Position.y);
++	feet.z = Tile_Floor(Entities.CurPlayer->Base.Position.z);
++	moved = feet.x != lastFeet.x || feet.y != lastFeet.y || feet.z != lastFeet.z;
++	lastFeet = feet;
++	if (insideFresh) { wasInside = inside; insideFresh = false; return; }   /* never a trip on arriving */
++	/* only by moving into a pane: one placed where the player stands (or round them) sets nothing off */
++	if (inside && !wasInside && moved && Tile_SeenReset() && Tile_Flood(at.x, at.y, at.z, &g)) {
++		static int d[10];
++		d[0] = g.min[0]; d[1] = g.min[1]; d[2] = g.min[2]; d[3] = g.max[0]; d[4] = g.max[1]; d[5] = g.max[2];
++		d[6] = g.axis; d[7] = at.x; d[8] = at.y; d[9] = at.z;
++		tile_js_entered(d, tileChanged, Math_ClampAngle(Entities.CurPlayer->Base.Yaw));
++	}
++	wasInside = inside;
++}
++
++static void Tile_PortalsMapLoaded(void* obj) {
++	tileChanged = false; insideFresh = true;
++	Tile_FindPaneKinds();
++	Tile_ReportGates();
++}
++
++/* For the checks (check_round9.py): read a block, hold a block, and where the player is. */
++EMSCRIPTEN_KEEPALIVE int  Tile_TestGetBlock(int x, int y, int z) { return World_Contains(x, y, z) ? World_GetBlock(x, y, z) : -1; }
++EMSCRIPTEN_KEEPALIVE void Tile_TestHold(int block) { Inventory_SetSelectedBlock((BlockID)block); }
++EMSCRIPTEN_KEEPALIVE float Tile_TestPlayer(int which) {
++	struct LocalPlayer* p = Entities.CurPlayer;
++	switch (which) {
++	case 0: return p->Base.Position.x; case 1: return p->Base.Position.y; case 2: return p->Base.Position.z;
++	case 3: return Math_ClampAngle(p->Base.Yaw); default: return p->Base.Pitch;
++	}
++}
++EMSCRIPTEN_KEEPALIVE int Tile_TestInventoryHas(int block) {
++	int i;
++	for (i = 0; i < Array_Elems(Inventory.Map); i++) if (Inventory.Map[i] == block) return 1;
++	return 0;
++}
++EMSCRIPTEN_KEEPALIVE const char* Tile_TestChatLine(int back) {   /* back 0: the newest line in the chat */
++	static char buffer[STRING_SIZE * 2 + 1];
++	cc_string line; int n;
++	if (back < 0 || back >= Chat_Log.count) return "";
++	line = StringsBuffer_UNSAFE_Get(&Chat_Log, Chat_Log.count - 1 - back);
++	n = String_CopyToRaw(buffer, STRING_SIZE * 2, &line); buffer[n] = '\0';
++	return buffer;
++}
++/* For the checks: is a menu open (the pause menu opens when the game loses the keys)? close: shut it, as "Back to game". */
++EMSCRIPTEN_KEEPALIVE int Tile_TestMenu(int close) {
++	struct Screen* s = Gui_GetScreen(GUI_PRIORITY_MENU);
++	if (s && close) Gui_Remove(s);
++	return s != NULL;
++}
++EMSCRIPTEN_KEEPALIVE void Tile_TestMove(float x, float y, float z, float yaw, float pitch) {
++	struct LocalPlayer* p = Entities.CurPlayer;
++	struct LocationUpdate u = { 0 };
++	u.flags = LU_HAS_POS | LU_HAS_YAW | LU_HAS_PITCH | LU_POS_ABSOLUTE_INSTANT;
++	u.pos.x = x; u.pos.y = y; u.pos.z = z; u.yaw = yaw; u.pitch = pitch;
++	p->Base.VTABLE->SetLocation(&p->Base, &u);
++}
++
++/* Placing a pane (G9, decided Dec 7 after the finding that version 6 is right when facing a doorway head-on and wrong
++   when turned toward a pillar): follow what the player clicks. An existing pane: the same kind, so a gateway grows
++   in one piece. A block's west or east side: the west-east pane (it spans to that block, e.g. a pillar of the
++   frame); its north or south side: the north-south pane. A top or a bottom: -1, the game's usual rule (the way the
++   player faces; head-on, across the doorway). Called by AutoRotate_RotateBlock (Block.c). */
++#include "../Picking.h"
++int Tile_PaneRotate(BlockID block) {
++	BlockID clicked;
++	cc_bool ns = Tile_NameIs(67, "Portal pane-NS"), we = Tile_NameIs(68, "Portal pane-WE");
++	if (!(block == 67 && ns) && !(block == 68 && we)) return -1;
++	if (!ns || !we || !Game_SelectedPos.valid) return -1;
++	clicked = World_Contains(Game_SelectedPos.pos.x, Game_SelectedPos.pos.y, Game_SelectedPos.pos.z)
++		? World_GetBlock(Game_SelectedPos.pos.x, Game_SelectedPos.pos.y, Game_SelectedPos.pos.z) : BLOCK_AIR;
++	if (clicked == 67 || clicked == 68) return clicked;
++	switch (Game_SelectedPos.closest) {
++	case FACE_XMIN: case FACE_XMAX: return 68;
++	case FACE_ZMIN: case FACE_ZMAX: return 67;
++	}
++	return -1;
++}
++
++/* "Save and go" (G7): the host asks the game to save the world it has open (Menus.c). 0 when saved. */
++extern int Tile_SaveOpenWorld(void);
++EMSCRIPTEN_KEEPALIVE int Tile_SaveWorld(void) { return Tile_SaveOpenWorld(); }
++
++void Tile_PortalsInit(void) {
++	Event_Register_(&WorldEvents.MapLoaded, NULL, Tile_PortalsMapLoaded);   /* after Tile_AddOurBlocks */
++	Event_Register_(&UserEvents.BlockChanged, NULL, Tile_OnBlockChanged);
++	ScheduledTask_Add(GAME_DEF_TICKS, Tile_PortalTick);
++}
++#endif
+diff --git a/src/webclient/Window_Web.c b/src/webclient/Window_Web.c
+index b8a795314..39b098436 100644
+--- a/src/webclient/Window_Web.c
++++ b/src/webclient/Window_Web.c
+@@ -47,6 +47,23 @@ static void DeferredEnableRawMouse(void) {
+ 	if (!status.isActive) emscripten_request_pointerlock("#canvas", false);
+ }
+ 
++#ifdef CC_TILE_INPUT
++/* Thunderbird Blocks tile: tile hosts refuse pointer lock, so the view would stop turning at the edge of the box.
++   While the game wants the mouse (raw mode) but has no pointer lock, the view turns only while the right button
++   is held and dragged; a right click without dragging still places a block (on release instead of on press).
++   Wherever pointer lock is granted, the game behaves as upstream. Not part of upstream ClassiCube. */
++#define DRAGLOOK_CLICK 6   /* CSS pixels of movement still counted as a click */
++static cc_bool dragLook_held;
++static int dragLook_moved;
++static cc_bool DragLook_Wanted(void) {
++	EmscriptenPointerlockChangeEvent status;
++	if (!Input.RawMode) return false;
++	status.isActive = false;
++	emscripten_get_pointerlock_status(&status);
++	return !status.isActive;
++}
++#endif
++
+ static EM_BOOL OnMouseWheel(int type, const EmscriptenWheelEvent* ev, void* data) {
+ 	/* TODO: The scale factor isn't standardised.. is there a better way though? */
+ 	Mouse_ScrollHWheel(-Math_Sign(ev->deltaX));
+@@ -61,7 +78,20 @@ static EM_BOOL OnMouseButton(int type, const EmscriptenMouseEvent* ev, void* dat
+ 	switch (ev->button) {
+ 		case 0: Input_Set(CCMOUSE_L, down); break;
+ 		case 1: Input_Set(CCMOUSE_M, down); break;
+-		case 2: Input_Set(CCMOUSE_R, down); break;
++		case 2:
++#ifdef CC_TILE_INPUT
++			if (down && DragLook_Wanted()) {
++				dragLook_held = true; dragLook_moved = 0; break;
++			}
++			if (!down && dragLook_held) {
++				dragLook_held = false;
++				if (dragLook_moved < DRAGLOOK_CLICK && DragLook_Wanted()) {
++					Input_Set(CCMOUSE_R, true); Input_Set(CCMOUSE_R, false);
++				}
++				break;
++			}
++#endif
++			Input_Set(CCMOUSE_R, down); break;
+ 		case 3: Input_Set(CCMOUSE_X1, down); break;
+ 		case 4: Input_Set(CCMOUSE_X2, down); break;
+ 	}
+@@ -88,13 +118,28 @@ static EM_BOOL OnMouseMove(int type, const EmscriptenMouseEvent* ev, void* data)
+ 	int x, y, buttons = ev->buttons;
+ 	/* Set before position change, in case mouse buttons changed when outside window */
+ 	Input_SetNonRepeatable(CCMOUSE_L, buttons & 0x01);
++#ifdef CC_TILE_INPUT
++	/* Thunderbird Blocks tile: in drag-to-look the right button looks; it only places on a click (above) */
++	if (dragLook_held && !(buttons & 0x02)) dragLook_held = false;   /* released where we couldn't see it */
++	if (!DragLook_Wanted()) Input_SetNonRepeatable(CCMOUSE_R, buttons & 0x02);
++#else
+ 	Input_SetNonRepeatable(CCMOUSE_R, buttons & 0x02);
++#endif
+ 	Input_SetNonRepeatable(CCMOUSE_M, buttons & 0x04);
+ 
+ 	x = ev->targetX; y = ev->targetY;
+ 	RescaleXY(&x, &y);
+ 	Pointer_SetPosition(0, x, y);
++#ifdef CC_TILE_INPUT
++	if (Input.RawMode && dragLook_held) {
++		dragLook_moved += Math_AbsI(ev->movementX) + Math_AbsI(ev->movementY);
++		Event_RaiseRawMove(&PointerEvents.RawMoved, ev->movementX, ev->movementY);
++	} else if (Input.RawMode && !DragLook_Wanted()) {
++		Event_RaiseRawMove(&PointerEvents.RawMoved, ev->movementX, ev->movementY);
++	}
++#else
+ 	if (Input.RawMode) Event_RaiseRawMove(&PointerEvents.RawMoved, ev->movementX, ev->movementY);
++#endif
+ 	return true;
+ }
+ 
+diff --git a/src/webclient/interop_web.js b/src/webclient/interop_web.js
+index 807939a51..a56634a20 100644
+--- a/src/webclient/interop_web.js
++++ b/src/webclient/interop_web.js
+@@ -65,6 +65,22 @@ mergeInto(LibraryManager.library, {
+     var onFinished = Module["_Http_OnFinishedAsync"];
+     var onProgress = Module["_Http_OnUpdateProgress"];
+ 
++    // Block sandbox tile: the page may answer or refuse a download itself.
++    // Module.tileHttp(url, method) returns null (use XHR as usual) or a Promise of { status, bytes }.
++    if (Module.tileHttp) {
++      var answer = Module.tileHttp(url, reqMethod);
++      if (answer) {
++        answer.then(function(r) {
++          var bytes = (r && r.bytes) ? new Uint8Array(r.bytes) : null;
++          if (!bytes || !bytes.byteLength) { onFinished(reqID, 0, 0, (r && r.status) | 0); return; }
++          var data = _malloc(bytes.byteLength);
++          HEAPU8.set(bytes, data);
++          onFinished(reqID, data, bytes.byteLength, (r.status | 0) || 200);
++        }, function() { onFinished(reqID, 0, 0, 0); });
++        return 0;
++      }
++    }
++
+     var xhr = new XMLHttpRequest();
+     try {
+       xhr.open(reqMethod, url);
+@@ -198,6 +214,14 @@ mergeInto(LibraryManager.library, {
+     var path = UTF8ToString(rawPath);
+     var url  = '/static/default.zip';
+     Module.setStatus('Downloading textures.. (1/2)');
++    // Thunderbird Blocks tile: the page already has the pack's bytes.
++    if (Module.tilePack) {
++      CCFS.writeFile(path, Module.tilePack);
++      // Round 8: the packs that ship in the tile, listed in "Change texture pack" (default.zip, the base, is hidden there)
++      (Module.tilePacks || []).forEach(function (p) { CCFS.writeFile('texpacks/' + p.file, p.bytes); });
++      _interop_callVoidFunc('main_phase1');
++      return;
++    }
+     
+     _fetchTexturePackAsync(url, 
+       function(buffer) {
+@@ -216,6 +240,8 @@ mergeInto(LibraryManager.library, {
+     _IDBFS_loadFS(function(err) { 
+       if (err) window.cc_idbErr = err;
+       Module.setStatus('');
++      // Thunderbird Blocks tile: the page may write a world and name it as the starting world here.
++      if (Module.tileBeforeStart) { try { Module.tileBeforeStart(); } catch (e) { console.warn(e); } }
+       _interop_callVoidFunc('main_phase2');
+     });
+   },
+@@ -327,7 +353,13 @@ mergeInto(LibraryManager.library, {
+       var stream = CCFS.getStream(fd);
+       CCFS.close(stream);
+       // save writable files to IndexedDB (check for O_RDWR)
+-      if ((stream.flags & 3) == 2) _interop_SaveNode(stream.path);
++      if ((stream.flags & 3) == 2) {
++        _interop_SaveNode(stream.path);
++        // Block sandbox tile: hand saved worlds (maps/*.cw) to the page as plain bytes.
++        if (Module.tileWorlds && Module.tileWorlds.saved && /\/maps\/[^\/]+$/.test(stream.path)) {
++          try { Module.tileWorlds.saved(stream.path.split('/').pop(), CCFS.readFile(stream.path)); } catch (e) { }
++        }
++      }
+       return 0;
+     } catch (e) {
+       if (!(e instanceof CCFS.ErrnoError)) abort(e);
+@@ -595,7 +627,8 @@ mergeInto(LibraryManager.library, {
+       var proto = _interop_IsHttpsOnly() ? 'wss://' : 'ws://';
+       var url   = proto + parts[0] + ":" + port + "/" + parts.slice(1).join('/');
+       
+-      ws = new WebSocket(url, 'ClassiCube');
++      // Block sandbox tile: the page supplies the connection (WebSocket-shaped object).
++      ws = Module.tileNet ? Module.tileNet.open(url, 'ClassiCube') : new WebSocket(url, 'ClassiCube');
+       ws.binaryType = 'arraybuffer';
+     } catch (e) {
+       return SOCKETS.EHOSTUNREACH;
+@@ -1036,6 +1069,14 @@ mergeInto(LibraryManager.library, {
+   },
+   interop_AudioPlay__deps: ['interop_AudioDownload'],
+   interop_AudioDownload: function(name) {
++    // Thunderbird Blocks tile: the tile's own sounds ship in one of its files; the page hands each one over
++    // (Module.tileSounds, tile-host.js) instead of a request to /static/sounds/, which a tile can't make.
++    if (Module.tileSounds) {
++      Module.tileSounds(name, function(data) {
++        if (data) AUDIO.context.decodeAudioData(data, function(buffer) { AUDIO.buffers[name] = buffer; });
++      });
++      return;
++    }
+     var xhr = new XMLHttpRequest();
+     xhr.open('GET', '/static/sounds/' + name + '.wav', true);   
+     xhr.responseType = 'arraybuffer';

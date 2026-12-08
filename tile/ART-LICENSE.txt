@@ -1,0 +1,8 @@
+Thunderbird Blocks: the Storybook and Winter texture packs, the Soria Moria world, the music
+(six pieces, folk and ambient) and the footsteps and block sounds,
+by Thunderbird Cafe, all generated from code for this tile (no samples).
+Dedicated to the public domain under CC0 1.0:
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The Soria Moria view is inspired by Theodor Kittelsen's painting
+"Far, far away he saw something bright and glittering" (1900, public domain).
