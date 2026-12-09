@@ -79,6 +79,17 @@
 //                              (note: one yellow line to show on arriving, e.g. "You can build here, but only Robin
 //                              can save this world.")
 // A host's world-load during a session is ignored (BT25): only the owner's gateway trip changes the session's world.
+// Stage 3 (Raku and rooms, BT26 and BT27):
+//   tile -> host  world-saved      gains uri: the address of the world saved (in a session, the session's world; else
+//                              the open world's, as the host gave it), so a host can tell whose world it is
+//   host -> tile  world-recorded   { uri, title, inPlace }  (the host wrote the world just saved to a record: inPlace when
+//                              it updated the record the world came from. In a session, a save in place of the session's
+//                              own world is told to everyone: the event { t: 'saved', w, uri, title }; alone, the record
+//                              becomes the open world's address, so a session started from it carries it)
+//   tile -> host  session-saved    { uri, title, who, signed }  (someone in the room saved the session's world in place:
+//                              the host may show a link to it)
+//   tile -> host  session-state    { in }   (this copy went into a session or came out of one: a host greys what a
+//                              session ignores, e.g. opening another world)
 
 // Music and sounds (round 7) ship in the tile and never touch the host: see "5. Music and sounds" below.
 //
@@ -301,6 +312,8 @@
       var gateways = gatewaysNow();
       askPoster().then(function (poster) {
         var m = { name: name, bytes: buf, size: size, gateways: gateways };
+        var u = together.worldUri();   // stage 3: whose world it is (in a session, the session's)
+        if (u) m.uri = u;
         if (poster) m.poster = poster;
         if (currentPack) m.pack = currentPack;
         post('world-saved', m);
@@ -1411,6 +1424,7 @@
         return;
       }
       if (t === 'trip' || t === 'go') { if (from === ownerId()) onTrip(n, from, data); return; }
+      if (t === 'saved') { onSaved(from, data); return; }
       if (t !== 'b' && t !== 'm' && t !== 'c') return;
       if (me.status === 'joining' || me.status === 'loading') { buffered.push({ n: n, from: from, data: data }); return; }
       if (me.status !== 'in') return;
@@ -1659,6 +1673,40 @@
       note('Everyone arrived in ' + S.name);
     }
 
+    // ---- "Sam saved Storybook Cove" (stage 3, BT26): a save in place of the session's own world, told to everyone ----
+    // The saver's host says the record was written (world-recorded); only then does the saver's copy tell the others,
+    // like a line of chat. Every copy (those not building too) writes the yellow line and tells its own host, which may
+    // show a link to the world. A credited copy someone else saves stays theirs: no event.
+    function worldRecorded(m) {
+      if (!m || typeof m.uri !== 'string' || m.uri.length > 512) return;
+      var title = cleanText(m.title, 64) || 'this world';
+      if (S && me.status === 'in' && sessionAlive()) {
+        if (m.inPlace === true && S.uri && m.uri === S.uri) sendSoon({ t: 'saved', w: S.w, uri: S.uri, title: title });
+        return;
+      }
+      if (me.status === 'alone') { worldUri = m.uri; worldOwn = true; }   // the record is this copy's open world from now on
+    }
+    function onSaved(from, data) {
+      if (typeof data.uri !== 'string' || data.uri !== S.uri) return;
+      var title = cleanText(data.title, 64) || S.name;
+      note((from === live.you ? 'You' : plainName(from)) + ' saved ' + title);
+      post('session-saved', { uri: S.uri, title: title, who: S.names[from] || DEFAULT_NAME, signed: !!S.signed[from] });
+    }
+    // the session's world saved as Save level does (maps/<name>.cw, which the game's file hook hands on as world-saved,
+    // with the session's address): save-world in a session, and the checks' stand-in for the Save level screen
+    function saveWorld() {
+      if (me.status !== 'in' || !S) return false;
+      try { return withCString(safeWorldPath(S.name), function (c) { return _Tile_TogetherWriteWorld(c); }) === 0; } catch (e) { return false; }
+    }
+    var stateTold = null;   // session-state as last told to the host
+    function tellState() {
+      var on = me.status !== 'alone';
+      if (on === stateTold || !welcome) return;
+      stateTold = on;
+      post('session-state', { in: on });
+    }
+    setInterval(tellState, 250);
+
     // ---- Save and join (BT20): the host saves the open world in place, then this copy joins ----
     var saving = null;
     function saveAndJoin() {
@@ -1884,7 +1932,8 @@
       if (me.status === 'in') {
         if (t - lastBlocksAt >= BLOCK_MS) { lastBlocksAt = t; flushBlocks(); resendLost(); }
         sendPiece();
-        if (server && server.ready && server.posChanged && t - lastMoveAt >= moveMs()) {
+        // (lastPos: none yet while a gateway trip's new level loads, though a join asks for a position: stage 3's check)
+        if (server && server.ready && server.posChanged && server.lastPos && t - lastMoveAt >= moveMs()) {
           if (send({ t: 'm', w: S.w, p: server.lastPos.slice() }, KEEP_MOVE)) { server.posChanged = false; lastMoveAt = t; }
           else stats.held++;
         }
@@ -1913,14 +1962,18 @@
         else if (kind === 'world-fetched') worldFetched(m);
         else if (kind === 'world-fetch-failed') { if (m && me.trip) tripFailed(m.uri); }
         else if (kind === 'saved-quietly') savedQuietly(m);
+        else if (kind === 'world-recorded') worldRecorded(m);
         else return false;
         return true;
       },
       isLocal: function (url) { return String(url).indexOf('//' + LOCAL_HOST + ':') >= 0; },
       active: function () { return me.status !== 'alone'; },
+      // the address of the world a save is of: the session's while in one (stage 3), else the open world's
+      worldUri: function () { return me.status === 'in' && S ? S.uri || null : worldUri; },
+      saveWorld: saveWorld,
       worldOpened: function (name, bytes) { lastWorldName = String(name || '').replace(/\.cw$/i, ''); if (bytes) fallbackWorld = bytes; },
       api: {
-        start: start, join: join, leave: leave,
+        start: start, join: join, leave: leave, save: saveWorld,
         state: function () {
           return { live: live.mode, you: live.you, here: live.here.slice(), status: me.status,
             session: S ? { w: S.w, starter: S.starter, owner: ownerId(), members: memberIds(), names: S.names, signed: S.signed,
@@ -1981,7 +2034,10 @@
     else if (kind === 'step-out' && running) { setArrival({ box: m.box, axis: m.axis }, false); }
     else if (kind === 'save-world' && running) {
       var failed = true;
-      try { failed = _Tile_SaveWorld() !== 0; } catch (e) { }
+      // in a session the game's world came from this page's server and has no name of its own, so the page writes it
+      // (stage 3: the session owner's Save and go before a gateway trip)
+      if (together.active()) failed = !together.saveWorld();
+      else { try { failed = _Tile_SaveWorld() !== 0; } catch (e) { } }
       if (failed) post('world-save-failed', {});
     }
   });

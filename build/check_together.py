@@ -1,16 +1,17 @@
-"""Thunderbird Blocks, building together (stages 1 and 2): copies of the tile in a test room build in one world.
+"""Thunderbird Blocks, building together (stages 1 to 3): copies of the tile in a test room build in one world.
 
 Usage: python3 -I check_together.py TILE_DIR OUT_PREFIX [--overlay DIR] [--delays 0,50,100,200] [--break NAME]
-                                    [--worlds WORLDS_DIR] [--parts 1,2,cap] [--cap-delays 0,100]
+                                    [--worlds WORLDS_DIR] [--parts 1,2,3,cap] [--cap-delays 0,100]
   TILE_DIR   a tile folder built with the CC_TILE_TOGETHER game (make_tile.py, or version 7's files with the new
              ClassiCube.js, static/ClassiCube.wasm.bin, tile-host.js and index.html in --overlay)
   --delays   the test room's delay per hop (ms), one full run each (Pong's P19: copy 1 plays the room's host)
   --break    run once on deliberately broken code (see BREAKS) and expect the check to fail
   --worlds   portal_worlds.py's folder: its edge.cw (no block definitions) checks that a world without our blocks gets them;
-             stage 2's part needs it too (one-door.cw, two-gates.cw and expected.json: the gateway trip, arriving apart)
+             stage 2's and 3's parts need it too (one-door.cw, two-gates.cw and expected.json: the gateway trip, arriving apart)
   --parts    which parts run: 1 (stage 1: the events, the snapshot; two copies, then three), 2 (stage 2: the controls,
-             names, Builders, arriving apart, Remove, the gateway trip; three copies), cap (six copies building and a
-             seventh turned away, movement stepping down); 1 and 2 at every delay in --delays, cap at --cap-delays
+             names, Builders, arriving apart, Remove, the gateway trip; three copies), 3 (stage 3: saving in a session,
+             "Sam saved ..." to everyone, session-state for the host; two copies), cap (six copies building and a
+             seventh turned away, movement stepping down); 1, 2 and 3 at every delay in --delays, cap at --cap-delays
 The test room (page/test-room.html, served by serve_room.py on the tile's own origin) relays the rooms' `live` envelope
 in one order with the L6 limits; the checks press the tile's stage 1 hook (window.__blocksTogether) and read the games
 through the patch's test exports (Tile_TestGetBlock, Tile_TestOther, Tile_TestWorldSum, Tile_TestEnv, ...)."""
@@ -22,7 +23,7 @@ from playwright.sync_api import sync_playwright
 ap = argparse.ArgumentParser()
 ap.add_argument('tile'); ap.add_argument('out')
 ap.add_argument('--overlay'); ap.add_argument('--delays', default='0,50,100,200'); ap.add_argument('--break', dest='brk')
-ap.add_argument('--worlds'); ap.add_argument('--parts', default='1,2,cap'); ap.add_argument('--cap-delays', default='0,100')
+ap.add_argument('--worlds'); ap.add_argument('--parts', default='1,2,3,cap'); ap.add_argument('--cap-delays', default='0,100')
 A = ap.parse_args()
 PARTS = A.parts.split(',')
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -68,6 +69,13 @@ BREAKS = {
     'no-skin': ('tile-host.js', "pStr(q, 'tbuilder-' + (cleanBuilder(builder) || 1));", "pStr(q, '');"),
     # no top-right lines telling the room someone is building (BT20)
     'no-status': ('tile-host.js', "      if (live.mode !== 'room' || !S || !sessionAlive()) return ['', ''];", "      return ['', ''];"),
+    # ---- stage 3 ----
+    # a save in place of the session's world not told to the others (BT26)
+    'no-saved': ('tile-host.js', "if (m.inPlace === true && S.uri && m.uri === S.uri) sendSoon(", "if (false) sendSoon("),
+    # world-saved without the session's address (the host can't tell whose world it is)
+    'no-save-uri': ('tile-host.js', "        if (u) m.uri = u;\n", ""),
+    # session-state never told to the host ("Open a world..." never greys)
+    'no-state': ('tile-host.js', "      post('session-state', { in: on });", ""),
 }
 
 results = []
@@ -445,6 +453,56 @@ def run2(pg, D):
     ok(tag + "S2 outside a room the pause menu is version 7's (no button)", pg2.evaluate('UTF8ToString(_Tile_TestPauseTogether())') == '')
     pg2.close()
 
+def run3(pg, D):
+    """Stage 3 (BT26, BT27): world-saved names the session's world; the host's world-recorded in place tells everyone;
+    a copy (not in place) tells nobody; session-state goes to the host; save-world in a session saves the session's world."""
+    tag = f'[{D} ms] '
+    if not A.worlds: raise Exception('stage 3 needs --worlds')
+    pg.goto(f'{URL}/test-room.html?copies=2&delay={D}&typed=3')
+    a, b = frames(pg)
+    ok(tag + 'S3 two copies in the room, playing alone', wait(lambda: ready_alone(a) and ready_alone(b), 60))
+    time.sleep(1.5)
+    cove = 'at://did:plc:sam/cafe.thunderbird.blocks.world/cove'
+    pg.evaluate("""(a) => { var f = document.querySelectorAll('#copies iframe')[0];
+        f.contentWindow.postMessage({ action: 'tiles-protocol-down-blocks-payload', payload: { kind: 'world-load',
+          name: 'Storybook Cove.cw', bytes: new Uint8Array(a[0]).buffer, own: true, uri: a[1] } }, '*'); }""",
+        [list(open(os.path.join(A.worlds, 'one-door.cw'), 'rb').read()), cove])
+    ok(tag + 'S3 Sam opens his world (with its address)', wait(lambda: a.evaluate('_Tile_TestGetBlock(20,13,30)') in (67, 68), 20))
+    ok(tag + 'S3 session-state: out of a session, told once', wait(lambda: [m['in'] for m in blocks_up(pg, 0, 'session-state')] == [False], 5),
+       blocks_up(pg, 0, 'session-state'))
+    time.sleep(1)
+    wait(lambda: a.evaluate('__blocksTogether.start()') or st(a)['status'] != 'alone', 10)
+    ok(tag + 'S3 Sam starts: the session carries the world\'s address', wait(lambda: in_session(a), 40) and st(a)['session']['uri'] == cove, st(a)['session'])
+    wait(lambda: b.evaluate('__blocksTogether.join()') or st(b)['status'] != 'alone', 10)
+    ok(tag + 'S3 Robin joins', wait(lambda: in_session(b), 60 + D / 10))
+    ok(tag + 'S3 session-state: in, told to each host', wait(lambda: [m['in'] for m in blocks_up(pg, 0, 'session-state')] == [False, True]
+       and [m['in'] for m in blocks_up(pg, 1, 'session-state')][-1:] == [True], 5), (blocks_up(pg, 0, 'session-state'), blocks_up(pg, 1, 'session-state')))
+    # the owner saves in place: everyone hears
+    pg.evaluate('(u) => { roomRecorded = { uri: u, title: "Storybook Cove", inPlace: true }; }', cove)
+    a.evaluate('__blocksTogether.save()')
+    ok(tag + "S3 Sam's save in a session: world-saved names the session's world", wait(lambda: any(m.get('uri') == cove for m in blocks_up(pg, 0, 'world-saved')), 10),
+       [m.get('uri') for m in blocks_up(pg, 0, 'world-saved')])
+    ok(tag + 'S3 recorded in place: Robin "Sam saved Storybook Cove"', wait(lambda: has_line(b, '&eSam saved Storybook Cove', 6), 10 + D / 50), chat_lines(b, 6))
+    ok(tag + 'S3 and Sam "You saved Storybook Cove"', wait(lambda: has_line(a, '&eYou saved Storybook Cove', 6), 5), chat_lines(a, 6))
+    ok(tag + 'S3 every copy tells its own host (session-saved, for the link under the card)',
+       wait(lambda: blocks_up(pg, 0, 'session-saved')[-1:] == blocks_up(pg, 1, 'session-saved')[-1:] == [{'kind': 'session-saved', 'uri': cove, 'title': 'Storybook Cove', 'who': 'Sam', 'signed': True}], 5),
+       (blocks_up(pg, 0, 'session-saved'), blocks_up(pg, 1, 'session-saved')))
+    # a credited copy: nobody else hears
+    n0 = len(blocks_up(pg, 0, 'session-saved'))
+    pg.evaluate('() => { roomRecorded = { uri: "at://did:plc:robin/cafe.thunderbird.blocks.world/copy", title: "My cove", inPlace: false }; }')
+    b.evaluate('__blocksTogether.save()')
+    ok(tag + "S3 Robin's save names the session's world too", wait(lambda: any(m.get('uri') == cove for m in blocks_up(pg, 1, 'world-saved')), 10))
+    time.sleep(2 + D / 100)
+    ok(tag + 'S3 a copy (not in place): nobody else told', len(blocks_up(pg, 0, 'session-saved')) == n0 and not has_line(a, '&eRobin saved My cove', 6))
+    # the host's save-world in a session (the owner's Save and go): the session's world saved, world-saved follows
+    n1 = len(blocks_up(pg, 0, 'world-saved'))
+    pg.evaluate("() => { var f = document.querySelectorAll('#copies iframe')[0]; f.contentWindow.postMessage({ action: 'tiles-protocol-down-blocks-payload', payload: { kind: 'save-world' } }, '*'); }")
+    ok(tag + "S3 save-world in a session: the session's world saved (world-saved, no world-save-failed)",
+       wait(lambda: len(blocks_up(pg, 0, 'world-saved')) > n1, 10) and not blocks_up(pg, 0, 'world-save-failed'), blocks_up(pg, 0, 'world-save-failed'))
+    # out again
+    b.evaluate('__blocksTogether.leave()')
+    ok(tag + 'S3 session-state: out again after Leave', wait(lambda: [m['in'] for m in blocks_up(pg, 1, 'session-state')][-1:] == [False], 10))
+
 def run_cap(pg, D):
     tag = f'[{D} ms] '
     pg.goto(f'{URL}/test-room.html?copies=7&delay={D}&names=Sam,Robin,Ada,Kit,Lee,Max,Jo')
@@ -484,6 +542,7 @@ def run_cap(pg, D):
 with sync_playwright() as p:
     br = p.chromium.launch(args=['--use-gl=swiftshader', '--enable-unsafe-swiftshader'])
     runs = [('1', run, d) for d in A.delays.split(',')] + [('2', run2, d) for d in A.delays.split(',')] + \
+           [('3', run3, d) for d in A.delays.split(',')] + \
            [('cap', run_cap, d) for d in A.cap_delays.split(',')]
     for part, fn, D in runs:
         if part not in PARTS: continue

@@ -25,6 +25,13 @@ What the patch changes (every change is marked "Block sandbox tile" or "Thunderb
   -DCC_TILE_BLOCKS -DCC_TILE_PACKS -DCC_TILE_PORTALS -DCC_TILE_TOGETHER`, no `.html`). `misc/makefiles/webtile-roll.mk` (new,
   Mandala Blocks): the eight flags before `CC_TILE_TOGETHER` with `-DCC_TILE_ROLL` (Mandala Blocks gets building together in a
   round of its own, BT14; its game is unchanged by stage 1, byte for byte).
+- Building together, stage 3 (Raku and rooms, BT26 and BT27; Dec 9; the page only, the patch unchanged): `world-saved`
+  gains `uri` (in a session, the session's world); `world-recorded { uri, title, inPlace }` from the host: a save in place
+  of the session's own world becomes the event `{ t: 'saved', w, uri, title }`, a yellow "Sam saved Storybook Cove" in every
+  game and `session-saved` to each copy's own host (Raku's link under the card); alone, the record becomes the open
+  world's address; `session-state { in }` to the host when a copy goes into a session or comes out; `save-world` in a
+  session saves the session's world through the page (the game's world there has no name of its own); and a fix found by
+  Raku's room check: no movement message while a gateway trip's level loads (the page threw on a missing position).
 - Building together, stage 2 (`CC_TILE_TOGETHER`, BT20 to BT23; owner, Dec 9: the mockup approved as drawn): **the session's
   controls, drawn by the game from what the page says** (`Module.tileTogether`, `page/tile-host.js`). `Menus.c`: in a room,
   one wide button under the pause menu's six (the six a row higher, where Mandala Blocks has its row; its words from the
@@ -289,6 +296,13 @@ the Foundry's `scripts/set-tile-screenshot.mjs`.
   (6 building)" with Join greyed, a join sent anyway is ignored by every copy, movement every 400 ms with six (about 2.5 a
   second each), nothing refused. Stage 2's breakages, each caught: no-apart, no-colour, no-remove, no-trip-wait,
   no-closed-door, no-skin, no-status, no-cap, no-step.
+  **Stage 3's part (`3`, two copies, needs `--worlds`):** Sam's world opened with its address; session-state told to each
+  host (out, in, out again after Leave); the session carries the world's address; Sam's save in the session (the page's
+  `__blocksTogether.save()`, standing in for Save level) names the session's world in `world-saved`; the host's
+  `world-recorded` in place tells everyone ("Sam saved Storybook Cove" in Robin's game, "You saved Storybook Cove" in Sam's)
+  and each copy's `session-saved` goes to its own host; Robin's credited copy (not in place) tells nobody; `save-world` in a
+  session saves the session's world (no `world-save-failed`). Stage 3's breakages, each caught: no-saved, no-save-uri,
+  no-state.
   **Stage 1's part (`1`), one full run per delay:** two copies
   load and play alone; Sam starts a session (the game switched to the page's server, the same world, the world's colours and
   edge kept); Robin joins and gets the world in pieces from one copy (the torch and one pane in his inventory: the block
@@ -313,7 +327,8 @@ the Foundry's `scripts/set-tile-screenshot.mjs`.
   `?typed=`, by number from 1; Ada, the third, by default) and the Builder each copy picked last; it answers
   `save-quietly` (`window.roomSaveOk`), the owner's `gateway-entered` in a session (`session-trip` to `window.roomTrip`) and
   `world-fetch` (`window.roomWorlds`: an address to a file in `--worlds`, served at `/room-worlds/`); `roomBlocks` logs what
-  the copies sent up. The game's own buttons (the pause menu, Esc) start, join and leave now; the room's buttons still
+  the copies sent up. Stage 3: the welcome says `worlds: true` (as Raku's), and `world-saved` is answered with
+  `world-recorded` from `window.roomRecorded` (`{ uri, title, inPlace }`; null: no answer). The game's own buttons (the pause menu, Esc) start, join and leave now; the room's buttons still
   press the stage 1 hook. Try it: directly in `C:\thunderbird-cafe\thunderbird-blocks`, `py build\serve_room.py
   tiles\thunderbird tile-test-together`, then http://127.0.0.1:8095/test-room.html?copies=2 (`tile-test-together\` holds the
   four changed files, not committed).

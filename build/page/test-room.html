@@ -35,7 +35,8 @@
 // (BT22, BT10, BT20): whether the name is signed in (white) or typed (grey: the copies in ?typed=, by number from 1; Ada,
 // the third, by default), the Builder each copy picked last (remembered here as Raku will per browser), the owner's
 // gateway trip (session-trip, to window.roomTrip), each copy's world-fetch (window.roomWorlds: an address -> a file in
-// serve_room.py's --worlds folder, served at /room-worlds/) and save-quietly (window.roomSaveOk).
+// serve_room.py's --worlds folder, served at /room-worlds/) and save-quietly (window.roomSaveOk); stage 3: a saved world
+// recorded (window.roomRecorded).
 // Address: /test-room.html?copies=2&delay=100&names=Sam,Robin,Ada&typed=3  (served by build/serve_room.py)
 var Q = new URLSearchParams(location.search);
 var NAMES = (Q.get('names') || 'Sam,Robin,Ada,Kit,Lee,Max,Jo,Bo').split(',');
@@ -44,6 +45,7 @@ var TYPED = (Q.get('typed') || '3').split(',').map(Number);
 window.roomTrip = null;        // { uri, name, arrive? }: where the owner's gateway trip goes (null: "doesn't lead anywhere")
 window.roomWorlds = {};        // address -> file name in /room-worlds/
 window.roomSaveOk = true;      // save-quietly's answer
+window.roomRecorded = null;    // stage 3: world-saved answered with world-recorded { uri, title, inPlace }
 window.roomBlocks = [];        // the blocks messages the copies sent up: { copy, kind, payload }
 var delay = Math.max(0, Math.min(2000, Number(Q.get('delay')) || 0));
 document.getElementById('delay').value = delay;
@@ -102,7 +104,7 @@ window.addEventListener('message', function (ev) {
   if (d.action === B_UP && p && p.kind !== 'hello') roomBlocks.push({ copy: c.i, kind: p.kind, payload: p });
   function down(payload) { ev.source.postMessage({ action: B_DOWN, payload: payload }, '*'); }
   if (d.action === B_UP && p && p.kind === 'hello') {
-    var w = { kind: 'welcome', username: c.name, signedIn: TYPED.indexOf(c.i + 1) < 0, host: 'raku' };
+    var w = { kind: 'welcome', username: c.name, signedIn: TYPED.indexOf(c.i + 1) < 0, host: 'raku', worlds: true };   // (worlds: as Raku's, stage 3)
     if (c.builder) w.builder = c.builder;
     down(w);
   } else if (d.action === B_UP && p && p.kind === 'builder-picked') {
@@ -118,6 +120,10 @@ window.addEventListener('message', function (ev) {
     fetch('/room-worlds/' + encodeURIComponent(file)).then(function (r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
       .then(function (b) { down({ kind: 'world-fetched', uri: p.uri, name: file.replace(/\.cw$/, ''), bytes: b }); },
             function () { down({ kind: 'world-fetch-failed', uri: p.uri }); });
+  } else if (d.action === B_UP && p && p.kind === 'world-saved' && window.roomRecorded) {
+    // stage 3 (BT26): Raku's sheet wrote the world to a record; window.roomRecorded: { uri, title, inPlace } (null: none)
+    var rec = window.roomRecorded;
+    setTimeout(function () { down({ kind: 'world-recorded', uri: rec.uri, title: rec.title, inPlace: rec.inPlace === true }); }, 200);
   } else if (d.action === B_UP && p && p.kind === 'save-quietly') {
     setTimeout(function () { down({ kind: 'saved-quietly', ok: roomSaveOk !== false }); }, 300);
   } else if (d.action === LIVE_UP && p && p.v === 1) {
