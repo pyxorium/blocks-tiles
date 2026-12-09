@@ -28,7 +28,7 @@ index 000000000..348735989
 +include misc/makefiles/common_targets.mk
 diff --git a/misc/makefiles/webtile.mk b/misc/makefiles/webtile.mk
 new file mode 100644
-index 000000000..3241baac5
+index 000000000..1de0359f3
 --- /dev/null
 +++ b/misc/makefiles/webtile.mk
 @@ -0,0 +1,22 @@
@@ -36,7 +36,7 @@ index 000000000..3241baac5
 +BUILD_DIR	:= build/webtile
 +TARGET 		:= ClassiCube
 +
-+CFLAGS	:= -DCC_TILE_SYSFONT -DCC_TILE_ABOUT -DCC_TILE_INPUT -DCC_TILE_MUSIC -DCC_TILE_WORLDS -DCC_TILE_BLOCKS -DCC_TILE_PACKS -DCC_TILE_PORTALS
++CFLAGS	:= -DCC_TILE_SYSFONT -DCC_TILE_ABOUT -DCC_TILE_INPUT -DCC_TILE_MUSIC -DCC_TILE_WORLDS -DCC_TILE_BLOCKS -DCC_TILE_PACKS -DCC_TILE_PORTALS -DCC_TILE_TOGETHER
 +LDFLAGS	:= -O2 -s WASM=1 -s NO_EXIT_RUNTIME=1 -s ABORTING_MALLOC=0 -s ALLOW_MEMORY_GROWTH=1 -s ENVIRONMENT=web -s TOTAL_STACK=256Kb
 +LIBS 	:= --js-library src/webclient/interop_web.js
 +include misc/makefiles/common_config.mk
@@ -283,7 +283,7 @@ index c9a2d294c..399c5bf80 100644
  
  void MiscOptionsScreen_Show(void) {
 diff --git a/src/Menus.c b/src/Menus.c
-index eca96b04f..3c82ecf95 100644
+index eca96b04f..74a9f4f0b 100644
 --- a/src/Menus.c
 +++ b/src/Menus.c
 @@ -512,7 +512,679 @@ static void PauseScreenBase_AddWidgets(struct PauseScreen* s, int width) {
@@ -966,7 +966,7 @@ index eca96b04f..3c82ecf95 100644
  
  static void PauseScreen_CheckHacksAllowed(void* screen) {
  	struct PauseScreen* s = (struct PauseScreen*)screen;
-@@ -528,13 +1191,63 @@ static void PauseScreen_ContextRecreated(void* screen) {
+@@ -528,13 +1200,63 @@ static void PauseScreen_ContextRecreated(void* screen) {
  	struct FontDesc titleFont;
  	PauseScreenBase_ContextRecreated(s, &titleFont);
  
@@ -1030,7 +1030,7 @@ index eca96b04f..3c82ecf95 100644
  	Menu_LayoutButtons(s->btns, s->descs, s->descsCount);
  	Menu_LayoutBack(&s->back);
  	Widget_SetLocation(&s->quit,  ANCHOR_MAX,    ANCHOR_MAX,    5,    5);
-@@ -561,7 +1274,26 @@ static void PauseScreen_Init(void* screen) {
+@@ -561,7 +1283,26 @@ static void PauseScreen_Init(void* screen) {
  	s->descs      = descs;
  	s->descsCount = Array_Elems(descs);
  	PauseScreenBase_AddWidgets(s, 300);
@@ -1057,7 +1057,7 @@ index eca96b04f..3c82ecf95 100644
  	s->maxVertices = Screen_CalcDefaultMaxVertices(s);
  
  	if (Server.IsSinglePlayer) return;
-@@ -569,6 +1301,21 @@ static void PauseScreen_Init(void* screen) {
+@@ -569,6 +1310,21 @@ static void PauseScreen_Init(void* screen) {
  	s->btns[4].flags = WIDGET_FLAG_DISABLED;
  }
  
@@ -1079,7 +1079,7 @@ index eca96b04f..3c82ecf95 100644
  static void PauseScreen_Free(void* screen) {
  	Event_Unregister_(&UserEvents.HackPermsChanged, screen, PauseScreen_CheckHacksAllowed);
  }
-@@ -576,10 +1323,18 @@ static void PauseScreen_Free(void* screen) {
+@@ -576,10 +1332,18 @@ static void PauseScreen_Free(void* screen) {
  static const struct ScreenVTABLE PauseScreen_VTABLE = {
  	PauseScreen_Init,   Screen_NullUpdate, PauseScreen_Free, 
  	MenuScreen_Render2, Screen_BuildMesh,
@@ -1098,7 +1098,7 @@ index eca96b04f..3c82ecf95 100644
  };
  void PauseScreen_Show(void) {
  	struct PauseScreen* s = &PauseScreen;
-@@ -1326,13 +2081,24 @@ void ClassicGenScreen_Show(void) {
+@@ -1326,13 +2090,24 @@ void ClassicGenScreen_Show(void) {
  /*########################################################################################################################*
  *----------------------------------------------------SaveLevelScreen------------------------------------------------------*
  *#########################################################################################################################*/
@@ -1123,7 +1123,7 @@ index eca96b04f..3c82ecf95 100644
  } SaveLevelScreen;
  
  static void SaveLevelScreen_UpdateSave(struct SaveLevelScreen* s) {
-@@ -1387,6 +2153,40 @@ static cc_result DoSaveMap(const cc_string* path, struct GZipState* state) {
+@@ -1387,6 +2162,41 @@ static cc_result DoSaveMap(const cc_string* path, struct GZipState* state) {
  	return 0;
  }
  
@@ -1147,9 +1147,10 @@ index eca96b04f..3c82ecf95 100644
 +	return 0;
 +}
 +#endif
-+#ifdef CC_TILE_ROLL
++#if defined CC_TILE_ROLL || defined CC_TILE_TOGETHER
 +/* Mandala Blocks tile, stage 3: keep the open world in a file of the game's own (not in maps/, so the page doesn't take
-+   it for a save), for Back on "New world" (Tile_Web.c). 0 when saved. */
++   it for a save), for Back on "New world" (Tile_Web.c). 0 when saved. Thunderbird Blocks, building together
++   (CC_TILE_TOGETHER): the world a session starts from, written the same quiet way for the page's own server. */
 +cc_result Tile_SaveWorldTo(const cc_string* path) {
 +	struct GZipState* state;
 +	cc_result res;
@@ -1164,7 +1165,7 @@ index eca96b04f..3c82ecf95 100644
  static cc_result SaveLevelScreen_SaveMap(const cc_string* path) {
  	struct GZipState* state;
  	cc_result res;
-@@ -1432,13 +2232,21 @@ static void SaveLevelScreen_Save(void* screen, void* widget) {
+@@ -1432,13 +2242,21 @@ static void SaveLevelScreen_Save(void* screen, void* widget) {
  	if ((res = SaveLevelScreen_SaveMap(&path))) return;
  
  	Chat_Add1("&eSaved map to: %s", &path);
@@ -1186,7 +1187,7 @@ index eca96b04f..3c82ecf95 100644
  		CPE_SendNotifyAction(NOTIFY_ACTION_LEVEL_SAVED, 0);
  	}
  }
-@@ -1513,6 +2321,11 @@ static void SaveLevelScreen_ContextRecreated(void* screen) {
+@@ -1513,6 +2331,11 @@ static void SaveLevelScreen_ContextRecreated(void* screen) {
  #else
  	ButtonWidget_SetConst(&s->file,   "Save file...", &s->titleFont);
  #endif
@@ -1198,7 +1199,7 @@ index eca96b04f..3c82ecf95 100644
  }
  
  static void SaveLevelScreen_Update(void* screen, float delta) {
-@@ -1524,7 +2337,13 @@ static void SaveLevelScreen_Layout(void* screen) {
+@@ -1524,7 +2347,13 @@ static void SaveLevelScreen_Layout(void* screen) {
  	struct SaveLevelScreen* s = (struct SaveLevelScreen*)screen;
  	Widget_SetLocation(&s->input, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -30);
  	Widget_SetLocation(&s->save,  ANCHOR_CENTRE, ANCHOR_CENTRE, 0,  20);
@@ -1212,7 +1213,7 @@ index eca96b04f..3c82ecf95 100644
  
  	Widget_SetLocation(&s->file, ANCHOR_CENTRE, ANCHOR_MAX, 0, 70);
  	Menu_LayoutBack(&s->cancel);
-@@ -1547,6 +2366,10 @@ static void SaveLevelScreen_Init(void* screen) {
+@@ -1547,6 +2376,10 @@ static void SaveLevelScreen_Init(void* screen) {
  	Menu_SelectWidget((struct Screen*)s, 3); /* s->input */
  
  	TextWidget_Add(s, &s->desc);
@@ -1223,7 +1224,7 @@ index eca96b04f..3c82ecf95 100644
  	s->input.onscreenPlaceholder = "Map name";
  	s->input.base.OnTextChanged  = SaveLevelScreen_OnInputTextChanged;
  
-@@ -1582,6 +2405,9 @@ static void TexturePackScreen_EntryClick(void* screen, void* widget) {
+@@ -1582,6 +2415,9 @@ static void TexturePackScreen_EntryClick(void* screen, void* widget) {
  	TexturePack_SetDefault(&file);
  	TexturePack_Url.length = 0;
  	res = TexturePack_ExtractCurrent(true);
@@ -1233,7 +1234,7 @@ index eca96b04f..3c82ecf95 100644
  
  	CPE_SendNotifyAction(NOTIFY_ACTION_TEXTURE_PACK_CHANGED, NOTIFY_ACTION_VALUE__TEXTURE_CHANGE_FROM_USER);
  
-@@ -1599,10 +2425,24 @@ static void TexturePackScreen_FilterFiles(const cc_string* path, void* obj, int
+@@ -1599,10 +2435,24 @@ static void TexturePackScreen_FilterFiles(const cc_string* path, void* obj, int
  		Directory_Enum(path, obj, TexturePackScreen_FilterFiles);
  	} else if (String_CaselessEnds(path, &zip)) {
  		Utils_UNSAFE_TrimFirstDirectory(&relPath);
@@ -1258,7 +1259,7 @@ index eca96b04f..3c82ecf95 100644
  static void TexturePackScreen_LoadEntries(struct ListScreen* s) {
  	static const cc_string path = String_FromConst("texpacks");
  	Directory_Enum(&path, &s->entries, TexturePackScreen_FilterFiles);
-@@ -1616,6 +2456,9 @@ static void TexturePackScreen_UploadCallback(const cc_string* path) {
+@@ -1616,6 +2466,9 @@ static void TexturePackScreen_UploadCallback(const cc_string* path) {
  
  	ListScreen_Reload(&ListScreen);
  	TexturePack_SetDefault(&relPath);
@@ -1268,7 +1269,7 @@ index eca96b04f..3c82ecf95 100644
  #else
  	String_Copy(&TexturePack_Path, path);
  #endif
-@@ -1650,6 +2493,9 @@ void TexturePackScreen_Show(void) {
+@@ -1650,6 +2503,9 @@ void TexturePackScreen_Show(void) {
  	s->EntryClick  = TexturePackScreen_EntryClick;
  	s->DoneClick   = Menu_SwitchPause;
  	s->UpdateEntry = ListScreen_UpdateEntry;
@@ -1295,6 +1296,45 @@ index 8fa06a53e..bcabdd0b8 100644
  	if (!s->canReconnect) s->reconnect.flags = WIDGET_FLAG_DISABLED;
  
  	Game_SetMinFrameTime(1000 / 5.0f);
+diff --git a/src/Server.c b/src/Server.c
+index 26d7a53a2..ab2a6ccc2 100644
+--- a/src/Server.c
++++ b/src/Server.c
+@@ -595,3 +595,34 @@ struct IGameComponent Server_Component = {
+ 	OnReset, /* Reset */
+ 	OnNewMap /* OnNewMap */
+ };
++
++
++#ifdef CC_TILE_TOGETHER
++/* Thunderbird Blocks tile, building together (stage 1, BT16): ClassiCube picks single-player or multiplayer once,
++   as it starts (OnInit above). These two let the page switch the running game, so a player who is building alone
++   can join a session in a Raku room, and leave it again, without the tile restarting. In a session the game speaks
++   its ordinary Classic protocol, unchanged, to the page's own small server (tile-host.js), reached through the
++   page's connection point (Module.tileNet) as any server would be. Called from Tile_Web.c. */
++void Tile_ServerToMulti(const cc_string* address, int port) {
++	if (!Server.IsSinglePlayer) return;
++	Physics_Free();                         /* what single-player's OnClose does */
++	String_Copy(&Server.Address, address);
++	Server.Port = port;
++	MPConnection_Init();                    /* Server.IsSinglePlayer = false; the multiplayer handlers */
++	Game_Tasks.network.callback = Server.Tick;
++	Game_Reset();                           /* as when the game is disconnected: the world and the protocol afresh */
++	Server.BeginConnect();                  /* "Connecting to ..", then the server's level */
++}
++
++void Tile_ServerToSingle(void) {
++	int i;
++	if (Server.IsSinglePlayer) return;
++	OnClose();                              /* closes the connection (the page's server hears it) */
++	for (i = 0; i < MAX_NET_PLAYERS; i++) Entities_Remove((EntityID)i);
++	Server.Address.length = 0;
++	SPConnection_Init();                    /* Server.IsSinglePlayer = true; physics again */
++	Game_Tasks.network.callback = Server.Tick;
++	Game_Reset();                           /* the blocks' own permissions and definitions back as single-player's */
++	/* the page then opens a world (Tile_LoadWorld), as it does for a world handed in */
++}
++#endif
 diff --git a/src/TouchUI.c b/src/TouchUI.c
 index eeb7d0570..3cc982042 100644
 --- a/src/TouchUI.c
@@ -1377,10 +1417,10 @@ index eeb7d0570..3cc982042 100644
  	Widget_Layout(&s->thumbstick);
 diff --git a/src/webclient/Tile_Web.c b/src/webclient/Tile_Web.c
 new file mode 100644
-index 000000000..9e32344e8
+index 000000000..4f2f0bf7b
 --- /dev/null
 +++ b/src/webclient/Tile_Web.c
-@@ -0,0 +1,987 @@
+@@ -0,0 +1,1054 @@
 +/* Block sandbox tile: the C half of the "worlds as plain bytes" connection point.
 +   The page writes a world file into the in-memory filesystem, then calls this to load it.
 +   Not part of upstream ClassiCube. */
@@ -2366,6 +2406,73 @@ index 000000000..9e32344e8
 +}
 +void Tile_RollInit(void) {
 +	Event_Register_(&WorldEvents.MapLoaded, NULL, Roll_MapLoaded);
++}
++#endif
++
++/* Thunderbird Blocks tile, building together (stage 1, BT16; CC_TILE_TOGETHER): the page switches the running game into
++   a session (connected to the page's own small server, tile-host.js) and back to playing alone (Server.c). */
++#ifdef CC_TILE_TOGETHER
++#include "../Game.h"
++#include "../Chat.h"
++#include "../Entity.h"
++#include "../World.h"
++extern void Tile_ServerToMulti(const cc_string* address, int port);
++extern void Tile_ServerToSingle(void);
++EMSCRIPTEN_KEEPALIVE void Tile_TogetherJoin(const char* addr, int port) {
++	cc_string str; char buffer[STRING_SIZE];
++	String_InitArray(str, buffer);
++	String_AppendUtf8(&str, addr, String_Length(addr));
++	Tile_ServerToMulti(&str, port);
++}
++/* after this the game has no world: the page opens one (Tile_LoadWorld) */
++EMSCRIPTEN_KEEPALIVE void Tile_TogetherLeave(void) { Tile_ServerToSingle(); }
++EMSCRIPTEN_KEEPALIVE int  Tile_TogetherState(void) { return Server.IsSinglePlayer ? 0 : 1; }
++
++/* For the checks (check_together.py): place or break a block as the player's click does (the server hears it), say a
++   line in chat as the chat box does, and where another player is (which 0..4: x, y, z, yaw, pitch; NaN if absent). */
++EMSCRIPTEN_KEEPALIVE void Tile_TestPlace(int x, int y, int z, int block) {
++	if (World_Contains(x, y, z)) Game_ChangeBlock(x, y, z, (BlockID)block);
++}
++EMSCRIPTEN_KEEPALIVE void Tile_TestSay(const char* text) {
++	cc_string str; char buffer[STRING_SIZE * 2];
++	String_InitArray(str, buffer);
++	String_AppendUtf8(&str, text, String_Length(text));
++	Chat_Send(&str, false);
++}
++EMSCRIPTEN_KEEPALIVE float Tile_TestOther(int id, int which) {
++	struct Entity* e = (id >= 0 && id < MAX_NET_PLAYERS) ? Entities.List[id] : NULL;
++	if (!e) return 0.0f / 0.0f;
++	switch (which) {
++	case 0: return e->Position.x; case 1: return e->Position.y; case 2: return e->Position.z;
++	case 3: return e->Yaw; default: return e->Pitch;
++	}
++}
++#endif
++#ifdef CC_TILE_TOGETHER
++/* The world a session starts from: written quietly (outside maps/, so the page doesn't take it for a save), then read by
++   the page's own server. 0 when written. */
++extern cc_result Tile_SaveWorldTo(const cc_string* path);
++EMSCRIPTEN_KEEPALIVE int Tile_TogetherWriteWorld(const char* src) {
++	cc_string path; char buffer[FILENAME_SIZE];
++	String_InitArray(path, buffer);
++	String_AppendUtf8(&path, src, String_Length(src));
++	return (int)Tile_SaveWorldTo(&path);
++}
++/* For the checks: a checksum of every block in the world (FNV-1a), and the world's colours and edge
++   (which 0 sky, 1 clouds, 2 fog, 3 sunlight, 4 shadow as 0xRRGGBB; 5 the edge's height; 6 the edge block). */
++EMSCRIPTEN_KEEPALIVE unsigned int Tile_TestWorldSum(void) {
++	unsigned int h = 2166136261u; int i;
++	if (!World.Blocks) return 0;
++	for (i = 0; i < World.Volume; i++) { h ^= World.Blocks[i]; h *= 16777619u; }
++	return h;
++}
++static int Tile_Rgb(PackedCol c) { return (PackedCol_R(c) << 16) | (PackedCol_G(c) << 8) | PackedCol_B(c); }
++EMSCRIPTEN_KEEPALIVE int Tile_TestEnv(int which) {
++	switch (which) {
++	case 0: return Tile_Rgb(Env.SkyCol);  case 1: return Tile_Rgb(Env.CloudsCol); case 2: return Tile_Rgb(Env.FogCol);
++	case 3: return Tile_Rgb(Env.SunCol);  case 4: return Tile_Rgb(Env.ShadowCol); case 5: return Env.EdgeHeight;
++	default: return Env.EdgeBlock;
++	}
 +}
 +#endif
 diff --git a/src/webclient/Window_Web.c b/src/webclient/Window_Web.c

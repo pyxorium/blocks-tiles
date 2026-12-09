@@ -53,7 +53,7 @@ Everything else is made by the scripts in `build/`, and they give the same bytes
 - `portal_worlds.py` makes the gateway test worlds
 - `make_tile.py` puts the tile folder together
 
-The checks are `check_blocks.py`, `check_chains.py`, `check_round8.py` and `check_round9.py`. `build/README.md` gives each command in full.
+The checks are `check_blocks.py`, `check_chains.py`, `check_round8.py` and `check_round9.py`, and for building together (version 8, in progress) `check_together.py` with the test room (`serve_room.py`, `page/test-room.html`). `build/README.md` gives each command in full.
 
 The lexicon's tests run with Node 22 or later, directly in this folder:
 

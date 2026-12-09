@@ -1,0 +1,145 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Thunderbird Blocks: test room (building together)</title>
+<style>
+  body { margin: 0; background: #1d1f24; color: #d8dde6; font: 13px system-ui, sans-serif; }
+  header { padding: 8px 10px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  #copies { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 10px 10px; }
+  .copy { background: #2a2e36; padding: 6px; border-radius: 6px; }
+  .copy iframe { border: 0; width: 640px; height: 360px; display: block; background: #1b2433; }
+  .bar { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+  .bar b { min-width: 70px; } .state { color: #9fb0c8; }
+  button { font: inherit; }
+  #log { padding: 0 10px 10px; color: #9fb0c8; white-space: pre; font: 12px ui-monospace, monospace; }
+</style></head><body>
+<header>
+  <b>Test room</b>
+  <label>Delay per hop (ms): <input id="delay" type="number" min="0" max="2000" step="10" style="width:5em"></label>
+  <button id="add">Add a copy</button>
+  <span id="summary"></span>
+</header>
+<div id="copies"></div>
+<div id="log"></div>
+<script>
+// A test page standing in for a Raku room for Thunderbird Blocks' building together (stage 1). NEVER shipped in the tile
+// (make_tile.py copies only index.html and tile-host.js; serve_room.py serves this page beside the tile).
+//
+// It does what a room's pages do for a live tile (rooms-live-tiles-plan.md, L1 to L8; rooms-lab's room page and house):
+//   - each copy says hello in the `live` envelope; the room answers with presence { you, here, joined } (a random id per
+//     copy, the same for the copy's life; never a host flag);
+//   - every message a copy sends is numbered in one order for everyone and passed to every copy, the sender's included,
+//     as { kind: 'message', n, from, data };
+//   - the limits (L6): JSON only, 16 KB a message, 10 a second per copy (bursts of 30), the room's budget of 60 a second
+//     and 128 KB a second; anything over is dropped before it's numbered, and the sender is told { kind: 'limit', reason };
+//   - a delay knob (Pong's P19, ?delay=…): copy 1 plays the room's host (its page is the hub: no delay); each other copy's
+//     messages reach the hub that many ms late, and the hub's reach it that many ms late (one hop each way).
+// It also answers the blocks hello with a welcome naming the player (as Raku will, BT6).
+// Address: /test-room.html?copies=2&delay=100&names=Sam,Robin,Ada  (served by build/serve_room.py)
+var Q = new URLSearchParams(location.search);
+var NAMES = (Q.get('names') || 'Sam,Robin,Ada,Kit,Lee,Max').split(',');
+var TILE = Q.get('tile') || '/';
+var delay = Math.max(0, Math.min(2000, Number(Q.get('delay')) || 0));
+document.getElementById('delay').value = delay;
+document.getElementById('delay').onchange = function (e) { delay = Math.max(0, Math.min(2000, Number(e.target.value) || 0)); };
+var LIVE_UP = 'tiles-protocol-up-live-payload', LIVE_DOWN = 'tiles-protocol-down-live-payload';
+var B_UP = 'tiles-protocol-up-blocks-payload', B_DOWN = 'tiles-protocol-down-blocks-payload';
+var LIMIT = { bytes: 16 * 1024, rate: 10, burst: 30, roomRate: 60, roomBytes: 128 * 1024 };
+
+var copies = [];             // { i, id, frame, live, tokens, at, name }
+var N = 0;                   // the room's order
+window.roomLog = [];         // every numbered message: { n, from, copy, t, bytes, at }
+window.roomLimits = [];      // every refusal: { copy, reason, t }
+var recent = [];             // the last second's numbered messages: { at, bytes }
+
+function rid() { var a = 'abcdefghijklmnopqrstuvwxyz0123456789', s = ''; for (var i = 0; i < 16; i++) s += a[Math.floor(Math.random() * 36)]; return s; }
+function hop(c) { return c.i === 0 ? 0 : delay; }     // copy 1 is the host: its page is the hub
+function toCopy(c, payload) {
+  payload.v = 1;
+  setTimeout(function () { if (c.frame.contentWindow) c.frame.contentWindow.postMessage({ action: LIVE_DOWN, payload: payload }, '*'); }, hop(c));
+}
+function here() { return copies.filter(function (c) { return c.live && !c.gone; }).map(function (c) { return c.id; }); }
+function presence(joined) {
+  var h = here();
+  copies.forEach(function (c) { if (c.live && !c.gone) toCopy(c, { kind: 'presence', you: c.id, here: h, joined: joined || [] }); });
+}
+function refill(c) { var t = performance.now(); c.tokens = Math.min(LIMIT.burst, c.tokens + (t - c.at) * LIMIT.rate / 1000); c.at = t; }
+// a copy's message arrives at the hub (after its hop): checked, numbered, passed to everyone
+function atHub(c, data) {
+  if (c.gone) return;
+  var text;
+  try { text = JSON.stringify(data); } catch (e) { return refuse(c, 'json'); }
+  if (text === undefined) return refuse(c, 'json');
+  var bytes = new TextEncoder().encode(text).length;
+  if (bytes > LIMIT.bytes) return refuse(c, 'size');
+  refill(c);
+  if (c.tokens < 1) return refuse(c, 'rate');
+  var t = performance.now();
+  recent = recent.filter(function (r) { return t - r.at < 1000; });
+  var used = recent.reduce(function (s, r) { return s + r.bytes; }, 0);
+  if (recent.length >= LIMIT.roomRate || used + bytes > LIMIT.roomBytes) return refuse(c, 'room');
+  c.tokens -= 1;
+  recent.push({ at: t, bytes: bytes });
+  var n = ++N;
+  roomLog.push({ n: n, from: c.id, copy: c.i, t: data && data.t, bytes: bytes, at: Math.round(t) });
+  var copy = JSON.parse(text);
+  copies.forEach(function (d) { if (d.live && !d.gone) toCopy(d, { kind: 'message', n: n, from: c.id, data: copy }); });
+}
+function refuse(c, reason) {
+  roomLimits.push({ copy: c.i, reason: reason, t: Math.round(performance.now()) });
+  toCopy(c, { kind: 'limit', reason: reason });
+}
+window.addEventListener('message', function (ev) {
+  var c = copies.filter(function (x) { return x.frame.contentWindow === ev.source; })[0];
+  if (!c || !ev.data) return;
+  var d = ev.data, p = d.payload;
+  if (d.action === B_UP && p && p.kind === 'hello') {
+    ev.source.postMessage({ action: B_DOWN, payload: { kind: 'welcome', username: c.name } }, '*');
+  } else if (d.action === LIVE_UP && p && p.v === 1) {
+    if (p.kind === 'hello') {
+      setTimeout(function () {
+        var fresh = !c.live; c.live = true;
+        presence(fresh ? [c.id] : []);
+      }, hop(c));
+    } else if (p.kind === 'send') {
+      var data = p.data;
+      setTimeout(function () { atHub(c, data); }, hop(c));
+    }
+  }
+});
+
+function addCopy() {
+  var i = copies.length, box = document.createElement('div'), f = document.createElement('iframe');
+  var c = { i: i, id: rid(), frame: f, live: false, tokens: LIMIT.burst, at: performance.now(), name: NAMES[i % NAMES.length] };
+  box.className = 'copy';
+  f.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+  f.src = TILE;
+  box.appendChild(f);
+  var bar = document.createElement('div'); bar.className = 'bar';
+  bar.innerHTML = '<b></b><button>Start</button><button>Join</button><button>Leave</button><button>Leave the room</button><span class="state"></span>';
+  bar.querySelector('b').textContent = c.name + (i === 0 ? ' (host)' : '');
+  var bs = bar.querySelectorAll('button');
+  // the tile's stage 1 test hook (stage 2 adds the real buttons); this page shares the tile's origin, so it can reach it
+  bs[0].onclick = function () { api(c).start(); };
+  bs[1].onclick = function () { api(c).join(); };
+  bs[2].onclick = function () { api(c).leave(); };
+  bs[3].onclick = function () { leaveRoom(i); };
+  c.state = bar.querySelector('.state');
+  box.appendChild(bar);
+  document.getElementById('copies').appendChild(box);
+  copies.push(c);
+  return i;
+}
+function api(c) { return (c.frame.contentWindow && c.frame.contentWindow.__blocksTogether) || { start: function () {}, join: function () {}, leave: function () {} }; }
+function leaveRoom(i) { var c = copies[i]; if (!c || c.gone) return; c.gone = true; c.frame.closest('.copy').style.opacity = 0.4; presence([]); }
+window.addCopy = addCopy; window.leaveRoom = leaveRoom; window.setDelay = function (ms) { delay = ms; document.getElementById('delay').value = ms; };
+document.getElementById('add').onclick = addCopy;
+for (var k = 0, n = Math.max(1, Math.min(6, Number(Q.get('copies')) || 2)); k < n; k++) addCopy();
+
+setInterval(function () {
+  copies.forEach(function (c) {
+    try { var s = c.frame.contentWindow.__blocksTogether.state(); c.state.textContent = s.status + (s.session ? ' · session ' + s.session.w + ' · ' + s.session.members.length + ' building' : '') + (s.stats.joinMs != null ? ' · joined in ' + s.stats.joinMs + ' ms' : ''); }
+    catch (e) { c.state.textContent = ''; }
+  });
+  var t = performance.now(), last = roomLog.filter(function (r) { return t - r.at < 1000; });
+  document.getElementById('summary').textContent = 'messages ' + N + ' · last second ' + last.length + ' (' +
+    Math.round(last.reduce(function (s, r) { return s + r.bytes; }, 0) / 1024) + ' KB) · refused ' + roomLimits.length;
+}, 500);
+</script></body></html>

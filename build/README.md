@@ -9,18 +9,33 @@ Nothing here needs to run on Windows unless the tile is rebuilt.
 ## The game
 
 1. `git clone https://github.com/ClassiCube/ClassiCube.git` and `git checkout ed047e7f1bb79f7fed197028dc0ebe8b72cd7a64`
-2. `git apply thunderbird-blocks-classicube.patch` (15 files; stages 1 to 5, the Dec 6 round (L1, L2, L4, L5), version 4 (C1, C2),
-   round 7's music and sounds, round 7's worlds as records, round 8's packs and new blocks, and round 9's gateways)
+2. `git apply thunderbird-blocks-classicube.patch` (17 files; stages 1 to 5, the Dec 6 round (L1, L2, L4, L5), version 4 (C1, C2),
+   round 7's music and sounds, round 7's worlds as records, round 8's packs and new blocks, round 9's gateways, Mandala Blocks'
+   rolled worlds, and building together's switch, version 8, stage 1)
 3. `sudo apt-get install -y emscripten` (after `sudo apt-get update` on a fresh machine)
-4. `make -f misc/makefiles/webtile.mk RELEASE=1` writes `ClassiCube.js` and `ClassiCube.wasm` (Thunderbird Blocks)
+4. `make -f misc/makefiles/webtile.mk RELEASE=1` writes `ClassiCube.js` and `ClassiCube.wasm` (Thunderbird Blocks; since
+   building together's stage 1 with `CC_TILE_TOGETHER`, for version 8: built without that flag, the game is version 7 byte for
+   byte, checked Dec 9)
 5. `make -f misc/makefiles/webtile-roll.mk RELEASE=1` writes `ClassiCube-roll.js` and `ClassiCube-roll.wasm` (Mandala Blocks:
    the same flags plus `CC_TILE_ROLL`, in its own `build/webtile-roll` folder). Built without the flag, the game is
    Thunderbird Blocks version 7 byte for byte (checked at stage 3).
 
 What the patch changes (every change is marked "Block sandbox tile" or "Thunderbird Blocks tile"):
 - `misc/makefiles/webtile.mk` (new): the tile's build (`-DCC_TILE_SYSFONT -DCC_TILE_ABOUT -DCC_TILE_INPUT -DCC_TILE_MUSIC -DCC_TILE_WORLDS
-  -DCC_TILE_BLOCKS -DCC_TILE_PACKS -DCC_TILE_PORTALS`, no `.html`). `misc/makefiles/webtile-roll.mk` (new, Mandala Blocks): the
-  same with `-DCC_TILE_ROLL`.
+  -DCC_TILE_BLOCKS -DCC_TILE_PACKS -DCC_TILE_PORTALS -DCC_TILE_TOGETHER`, no `.html`). `misc/makefiles/webtile-roll.mk` (new,
+  Mandala Blocks): the eight flags before `CC_TILE_TOGETHER` with `-DCC_TILE_ROLL` (Mandala Blocks gets building together in a
+  round of its own, BT14; its game is unchanged by stage 1, byte for byte).
+- Building together, stage 1 (`CC_TILE_TOGETHER`, BT16; every change marked "building together"): **switching the running
+  game between playing alone and a session.** ClassiCube picks single-player or multiplayer once, as it starts (`Server.c`,
+  `OnInit`). `Server.c`: `Tile_ServerToMulti(address, port)` (single-player's physics freed, the multiplayer handlers, the game
+  reset as after a disconnect, then "Connecting to..") and `Tile_ServerToSingle()` (the connection closed, the other players
+  removed, single-player's handlers and physics again, the blocks' own permissions and definitions back; the page then opens
+  a world). `Tile_Web.c`: `Tile_TogetherJoin(address, port)`, `Tile_TogetherLeave()`, `Tile_TogetherState()` (1 in a
+  session), `Tile_TogetherWriteWorld(path)` (the world a session starts from, written quietly outside `maps/`, through
+  `Menus.c`'s `Tile_SaveWorldTo`, now shared with Mandala Blocks); for the checks `Tile_TestPlace(x, y, z, block)` (as the
+  player's click: the server hears it), `Tile_TestSay(text)`, `Tile_TestOther(entity, which)`, `Tile_TestWorldSum()`,
+  `Tile_TestEnv(which)`. In a session the game speaks ClassiCube's Classic protocol, unchanged, to a small server in the page
+  (`page/tile-host.js`, section 6), so a real server could take its place later (option 2).
 - Mandala Blocks, stage 3 (`CC_TILE_ROLL`; every change marked "Mandala Blocks tile"): **rolled worlds.** The page rolls them
   (the generator) and hands them over as files; the game only shows them, so the C code knows nothing of mandalas.
   `Tile_Web.c`: the **view from above** (a camera of its own, turning once in two minutes round the world's middle, 50 degrees
@@ -238,6 +253,30 @@ the Foundry's `scripts/set-tile-screenshot.mjs`.
   treat them as passive. **`build/page/index.html` has the fix but the published Thunderbird Blocks (`tiles/thunderbird/`,
   version 7) doesn't yet:** a rebuild from these sources gives version 7 byte for byte except `index.html`, until
   Thunderbird Blocks is republished with it (version 8).
+- **Building together (version 8, stage 1):** `check_together.py TILE OUT [--overlay DIR] [--delays 0,50,100,200]
+  [--worlds WORLDS_DIR] [--break NAME]`: copies of the tile in the test room (below), one full run per delay: two copies
+  load and play alone; Sam starts a session (the game switched to the page's server, the same world, the world's colours and
+  edge kept); Robin joins and gets the world in pieces from one copy (the torch and one pane in his inventory: the block
+  definitions came from the server); blocks both ways, breaking, the same block changed by both at once (both games and both
+  servers settle on the order's answer); a guest's round trip two hops longer than the host's; Sam's Builder moving in
+  Robin's game; movement thinned to about 5 a second; chat both ways in the order; 1500 blocks at once; a third copy hears
+  of the session, joins late while Sam keeps building, and gets the world with everything built meanwhile, from one copy,
+  the pieces within half the room's budget; every message under 16 KB and nothing refused; leaving (back to playing alone
+  in the session's world as it stood; the Builder gone from the others' games); a copy leaving the room. With
+  `--worlds` (from `portal_worlds.py`): a world without our blocks gets the torch and both panes, Soria Moria's colours are
+  read, a world file read and written back byte for byte, SHA-256. `--break` runs it on deliberately broken code (eight
+  breakages, each caught: the newcomer's events, the order, the block definitions, every offer sending, the pieces' pace,
+  movement's pace, our blocks, the test room's delay knob). The version 7 checks (`check_blocks.py`, `check_round8.py`,
+  `check_round9.py`) pass on the new game: playing alone is unchanged.
+- `serve_room.py TILE_DIR [OVERLAY_DIR] [--port 8095]` with `page/test-room.html`: **the test room**, standing in for a Raku
+  room (never in a tile folder). It serves the tile and the room page on one origin (the room's buttons press the tile's
+  stage 1 hook, `window.__blocksTogether`), relays the rooms' `live` envelope in one order with the L6 limits (16 KB, 10 a
+  second per copy with bursts of 30, the room's 60 a second and 128 KB a second; refusals told to the sender), answers each
+  copy's hello with a welcome naming the player (Sam, Robin, Ada, ...), and has a delay knob (`?delay=100`: copy 1 plays the
+  room's host, the others are a hop away each way). `?copies=2` to start with; "Add a copy" for a late arrival; "Leave the
+  room" for someone leaving. Try it: directly in `C:\thunderbird-cafe\thunderbird-blocks`, `py build\serve_room.py
+  tiles\thunderbird tile-test-together`, then http://127.0.0.1:8095/test-room.html?copies=2 (`tile-test-together\` holds the
+  four changed files, not committed).
 - `page/test-host.html?tile=http://…/#worlds`: a host to try by hand (`#raku` sends a welcome saying `host: 'raku'`;
   `?allow=…` sets what the frame allows; `?world=…` names the world `#gift` hands over; round 8: `?pack=winter` puts a remembered
   pack in the welcome, `?worldpack=…` names #gift's world's pack, `sendWorld(name, bytes, pack)` from the console; round 9: `#portals`
