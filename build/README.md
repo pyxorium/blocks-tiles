@@ -38,8 +38,10 @@ What the patch changes (every change is marked "Block sandbox tile" or "Thunderb
   **"New world..."** and **"View from above..."** side by side under the pause menu's six (the six move a row up); "View from
   above" shows the world the player is in, as it is, turning from above, and "Walk in" or Escape puts them back exactly where
   they stood (only the camera changes). **Grabbing the view** (round 2) on all three screens: a drag on empty space (mouse or
-  one finger) turns it and tilts it (25 to 80 degrees), two fingers pinch to zoom, the wheel zooms (no nearer than a quarter
-  of the whole-world distance), the right stick turns and tilts, the triggers zoom (LT out, RT in); the slow turn stops
+  one finger) turns it the way the pointer goes and tilts it (25 to 80 degrees), two fingers pinch to zoom, the wheel zooms
+  (from a quarter of the whole-world distance out to half again beyond it; that distance is the same at every tilt, so
+  tilting only tilts: a fix from the owner's preview, Dec 9), the right stick turns and tilts, the triggers zoom (LT out, RT
+  in); the slow turn stops
   while held and eases back in 4 s after; a new roll keeps the angle and zoom. Every pointer is tracked by its id: the view
   turns only with exactly one down, and when one of two lifts the other carries on from where it is (the dice tiles' pinch
   fix). The page captures the mouse on a press, so a drag let go outside the box still ends. The About screen's placeholder

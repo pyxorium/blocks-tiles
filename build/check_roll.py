@@ -281,8 +281,8 @@ with sync_playwright() as p:
     held = V()
     for i in range(10): pg.mouse.move(150 + 20 * (i + 1), 200); pg.wait_for_timeout(40)
     v2 = V()
-    turned = ((held[0] - v2[0]) / 100.0) % 360
-    ok('a mouse drag on empty space: held, the turn stopped, and turned with the drag (200 units: about 60 degrees)',
+    turned = ((v2[0] - held[0]) / 100.0) % 360
+    ok('a mouse drag on empty space: held, the turn stopped, and the world turned the way the mouse went (200 units: about 60 degrees)',
        held[3] == 1 and v2[4] == 0 and 50 <= turned <= 70, f'{held} -> {v2}, {turned:.1f} degrees')
     for i in range(10): pg.mouse.move(350, 200 + 30 * (i + 1)); pg.wait_for_timeout(40)
     vt = V()
@@ -290,6 +290,9 @@ with sync_playwright() as p:
     vb = V()
     pg.mouse.up(); pg.wait_for_timeout(300)
     ok('dragging down and up tilts the view, held between 25 and 80 degrees', vt[1] == 8000 and vb[1] == 2500, f'{vt[1] / 100} then {vb[1] / 100}')
+    D = lambda: fr.evaluate('Module._Tile_TestRoll(12)')
+    d_flat = D(); pg.mouse.down(); pg.mouse.move(350, 380, steps=6); d_steep = D(); pg.mouse.up()
+    ok('tilting doesn\'t zoom: the view\'s distance stays the same from flat to steep (round 2\'s fix)', d_flat == d_steep and V()[1] != 2500, f'{d_flat} {d_steep}')
     let_go = V(); pg.wait_for_timeout(2000); mid = V(); pg.wait_for_timeout(4500); later = V()
     ok('let go: the turn waits (still after 2 s), then comes back (turning again after 6.5 s)',
        let_go[3] == 0 and mid[4] == 0 and mid[0] == let_go[0] and later[4] > 0 and later[0] != mid[0], f'{let_go} {mid} {later}')
@@ -299,7 +302,11 @@ with sync_playwright() as p:
     z2 = V()[2]
     for _ in range(30): pg.mouse.wheel(0, 100); pg.wait_for_timeout(60)
     z3 = V()[2]
-    ok('the wheel zooms in (and no nearer than a quarter) and back out (no further than the whole world)', z1 < 1000 and z2 == 250 and z3 == 1000, f'{z1} {z2} {z3}')
+    far_mid = D()
+    pg.mouse.move(150, 200); pg.mouse.down(); pg.mouse.move(150, 30, steps=6); pg.mouse.up(); far_flat = D()
+    pg.mouse.down(); pg.mouse.move(150, 500, steps=6); pg.mouse.up(); far_steep = D()
+    ok('the wheel zooms in (no nearer than a quarter of the whole-world distance) and out (to half again beyond it)', z1 < 780 and z2 == 250 and z3 == 1500, f'{z1} {z2} {z3}')
+    ok('zoomed right out, the same distance at every tilt (flat, middle, steep)', far_flat == far_mid == far_steep, f'{far_flat} {far_mid} {far_steep}')
     for _ in range(4): pg.mouse.wheel(0, -100); pg.wait_for_timeout(60)
     pg.mouse.move(150, 200); pg.mouse.down(); pg.mouse.move(250, 260, steps=5); pg.mouse.up(); pg.wait_for_timeout(200)
     keep = V()
@@ -327,8 +334,8 @@ with sync_playwright() as p:
     touch('touchstart', [[0, 150, 250]], [[0, 150, 250]])
     for i in range(10): touch('touchmove', [[0, 150 + 20 * (i + 1), 250]], [[0, 150 + 20 * (i + 1), 250]])
     a1 = V()
-    turned = ((a0[0] - a1[0]) / 100.0) % 360
-    ok('touch: one finger turns the view (200 units: about 60 degrees)', 45 <= turned <= 75 and a1[3] == 1, f'{a0} -> {a1}, {turned:.1f}')
+    turned = ((a1[0] - a0[0]) / 100.0) % 360
+    ok('touch: one finger turns the view the way it goes (200 units: about 60 degrees)', 45 <= turned <= 75 and a1[3] == 1, f'{a0} -> {a1}, {turned:.1f}')
     touch('touchend', [[0, 350, 250]], [])
     touch('touchstart', [[0, 350, 250]], [[0, 350, 250]])
     touch('touchstart', [[1, 450, 250]], [[0, 350, 250], [1, 450, 250]])
@@ -341,7 +348,7 @@ with sync_playwright() as p:
     a3 = V()
     touch('touchmove', [[1, 580, 250]], [[1, 580, 250]])     # 10 units on
     a4 = V()
-    jump = ((a3[0] - a4[0]) / 100.0 + 180) % 360 - 180
+    jump = ((a4[0] - a3[0]) / 100.0 + 180) % 360 - 180
     ok('touch: when one of two fingers lifts, the other turns on smoothly from where it is (no jump)', abs(jump - 3.0) < 1.0 and a4[2] == a3[2], f'{a3} -> {a4}: {jump:.2f} degrees')
     touch('touchend', [[1, 580, 250]], [])
     pg.wait_for_timeout(300)

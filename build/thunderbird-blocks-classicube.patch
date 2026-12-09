@@ -283,7 +283,7 @@ index c9a2d294c..399c5bf80 100644
  
  void MiscOptionsScreen_Show(void) {
 diff --git a/src/Menus.c b/src/Menus.c
-index eca96b04f..9ba1a9473 100644
+index eca96b04f..fe0edf43c 100644
 --- a/src/Menus.c
 +++ b/src/Menus.c
 @@ -512,7 +512,622 @@ static void PauseScreenBase_AddWidgets(struct PauseScreen* s, int width) {
@@ -357,7 +357,7 @@ index eca96b04f..9ba1a9473 100644
 +	grab.x[i] = x; grab.y[i] = y;
 +	if (grab.count == 1) {
 +		float k = GRAB_DEG_PER_UNIT / Grab_Scale();
-+		Tile_OverviewTurn(-dx * k, dy * k);
++		Tile_OverviewTurn(dx * k, dy * k);   /* the world turns the way the pointer goes (owner, Dec 9) */
 +	} else {
 +		float d = Grab_Dist();
 +		if (grab.dist > 4.0f && d > 4.0f) Tile_OverviewZoom(grab.dist / d);   /* fingers apart: nearer */
@@ -381,7 +381,7 @@ index eca96b04f..9ba1a9473 100644
 +	return true;
 +}
 +static int Grab_PadAxis(void* screen, struct PadAxisUpdate* upd) {
-+	if (upd->axis == PAD_AXIS_RIGHT) { Tile_OverviewTurn(-upd->x * GRAB_PAD_DEG, upd->y * GRAB_PAD_DEG); return true; }
++	if (upd->axis == PAD_AXIS_RIGHT) { Tile_OverviewTurn(upd->x * GRAB_PAD_DEG, upd->y * GRAB_PAD_DEG); return true; }
 +	return Menu_PadAxis(screen, upd);
 +}
 +
@@ -1268,10 +1268,10 @@ index eeb7d0570..3cc982042 100644
  	Widget_Layout(&s->thumbstick);
 diff --git a/src/webclient/Tile_Web.c b/src/webclient/Tile_Web.c
 new file mode 100644
-index 000000000..3c088280a
+index 000000000..1316f4712
 --- /dev/null
 +++ b/src/webclient/Tile_Web.c
-@@ -0,0 +1,975 @@
+@@ -0,0 +1,978 @@
 +/* Block sandbox tile: the C half of the "worlds as plain bytes" connection point.
 +   The page writes a world file into the in-memory filesystem, then calls this to load it.
 +   Not part of upstream ClassiCube. */
@@ -1953,22 +1953,24 @@ index 000000000..3c088280a
 +#define ROLL_PITCH_MIN   25.0f
 +#define ROLL_PITCH_MAX   80.0f
 +#define ROLL_ZOOM_MIN    0.25f     /* the nearest: a quarter of the distance at which the whole world fits */
++#define ROLL_ZOOM_MAX    1.5f      /* the furthest: half again beyond it, the world small on the ground round it */
++#define ROLL_ZOOM_DEF    0.78f     /* at first: as stage 3's first preview framed it (owner, Dec 8: "looks good") */
 +#define ROLL_IDLE_SECS   4.0       /* after letting go, the turn waits this long ... */
 +#define ROLL_EASE_SECS   1.5f      /* ... then comes back to full speed over this long */
 +#define ROLL_TRIGGER_ZOOM 0.9f     /* a held trigger: the distance changes by this much a second (as a power of 1 + it) */
-+static float  ovYaw, ovPitch = ROLL_PITCH_DEF, ovZoom = 1.0f, ovSpin = 1.0f;
++static float  ovYaw, ovPitch = ROLL_PITCH_DEF, ovZoom = ROLL_ZOOM_DEF, ovSpin = 1.0f;
 +static double ovLast, ovIdleAt = -1000.0;
 +static int    ovHolding;
 +
 +#define ROLL_FIT          1.12f    /* a little room round the world */
-+/* how far from the world's middle the view sits: far enough that the whole world (a circle of half its width, seen
-+   at that slant) fits the box, across and up and down, at the player's field of view */
++/* the distance at which the whole world (a circle of half its width) fits the box, across and up and down, at the
++   player's field of view, whatever the tilt (round 2's fix, owner, Dec 9: worked out from the tilt, tilting seemed to
++   zoom and the furthest zoom came in at a flat view; now the tilt only tilts) */
 +static float Overview_Distance(void) {
 +	float side = (float)(World.Width > World.Length ? World.Width : World.Length);
 +	float half = side / 2.0f * ROLL_FIT, fov = Camera.Fov * MATH_DEG2RAD / 2.0f;
 +	float tanV = Math_SinF(fov) / Math_CosF(fov), aspect = (float)Game.Width / (float)(Game.Height ? Game.Height : 1);
-+	float p = ovPitch * MATH_DEG2RAD;
-+	float across = half / (tanV * aspect), upDown = half * Math_SinF(p) / tanV;
++	float across = half / (tanV * aspect), upDown = half / tanV;
 +	return across > upDown ? across : upDown;
 +}
 +static cc_bool Overview_PadHeld(int btn) {
@@ -1981,7 +1983,7 @@ index 000000000..3c088280a
 +static void Overview_ZoomBy(float factor) {
 +	ovZoom *= factor;
 +	if (ovZoom < ROLL_ZOOM_MIN) ovZoom = ROLL_ZOOM_MIN;
-+	if (ovZoom > 1.0f)          ovZoom = 1.0f;
++	if (ovZoom > ROLL_ZOOM_MAX) ovZoom = ROLL_ZOOM_MAX;
 +}
 +/* once a frame: the triggers' zoom, and the slow turn (stopped while held, eased back in after) */
 +static void Overview_Advance(void) {
@@ -2049,7 +2051,7 @@ index 000000000..3c088280a
 +		/* the whole world clear, not in the haze: the fog follows the player's view distance every frame, so that
 +		   is what changes (not saved in the options; put back as it was) */
 +		ovView   = Game_UserViewDistance; Game_UserViewDistance = 1024; Game_SetViewDistance(1024);
-+		ovYaw = 0.0f; ovPitch = ROLL_PITCH_DEF; ovZoom = 1.0f; ovSpin = 1.0f;
++		ovYaw = 0.0f; ovPitch = ROLL_PITCH_DEF; ovZoom = ROLL_ZOOM_DEF; ovSpin = 1.0f;
 +		ovLast = Game.Time; ovIdleAt = -1000.0; ovHolding = 0;
 +	} else {
 +		Camera.Active = ovPrev ? ovPrev : Camera.Active;
@@ -2224,6 +2226,7 @@ index 000000000..3c088280a
 +	if (which == 9) return (int)(ovZoom * 1000.0f);   /* ... its zoom (x 1000: 1000 the whole world fits) ... */
 +	if (which == 10) return ovHolding;                /* ... whether it is held, and how fast it turns (x 1000) */
 +	if (which == 11) return (int)(ovSpin * 1000.0f);
++	if (which == 12) return (int)(Overview_Distance() * ovZoom * 100.0f);   /* the view's distance from the middle (x 100) */
 +	if (which == 5) return Gui.ScreensCount;
 +	if (which == 6) return Gui.InputGrab ? 1 : 0;
 +	return keepValid;
