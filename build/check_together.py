@@ -1,12 +1,16 @@
-"""Thunderbird Blocks, building together (stage 1): copies of the tile in a test room build in one world.
+"""Thunderbird Blocks, building together (stages 1 and 2): copies of the tile in a test room build in one world.
 
 Usage: python3 -I check_together.py TILE_DIR OUT_PREFIX [--overlay DIR] [--delays 0,50,100,200] [--break NAME]
-                                    [--worlds WORLDS_DIR]
+                                    [--worlds WORLDS_DIR] [--parts 1,2,cap] [--cap-delays 0,100]
   TILE_DIR   a tile folder built with the CC_TILE_TOGETHER game (make_tile.py, or version 7's files with the new
              ClassiCube.js, static/ClassiCube.wasm.bin, tile-host.js and index.html in --overlay)
   --delays   the test room's delay per hop (ms), one full run each (Pong's P19: copy 1 plays the room's host)
   --break    run once on deliberately broken code (see BREAKS) and expect the check to fail
-  --worlds   portal_worlds.py's folder: its edge.cw (no block definitions) checks that a world without our blocks gets them
+  --worlds   portal_worlds.py's folder: its edge.cw (no block definitions) checks that a world without our blocks gets them;
+             stage 2's part needs it too (one-door.cw, two-gates.cw and expected.json: the gateway trip, arriving apart)
+  --parts    which parts run: 1 (stage 1: the events, the snapshot; two copies, then three), 2 (stage 2: the controls,
+             names, Builders, arriving apart, Remove, the gateway trip; three copies), cap (six copies building and a
+             seventh turned away, movement stepping down); 1 and 2 at every delay in --delays, cap at --cap-delays
 The test room (page/test-room.html, served by serve_room.py on the tile's own origin) relays the rooms' `live` envelope
 in one order with the L6 limits; the checks press the tile's stage 1 hook (window.__blocksTogether) and read the games
 through the patch's test exports (Tile_TestGetBlock, Tile_TestOther, Tile_TestWorldSum, Tile_TestEnv, ...)."""
@@ -18,8 +22,9 @@ from playwright.sync_api import sync_playwright
 ap = argparse.ArgumentParser()
 ap.add_argument('tile'); ap.add_argument('out')
 ap.add_argument('--overlay'); ap.add_argument('--delays', default='0,50,100,200'); ap.add_argument('--break', dest='brk')
-ap.add_argument('--worlds')
+ap.add_argument('--worlds'); ap.add_argument('--parts', default='1,2,cap'); ap.add_argument('--cap-delays', default='0,100')
 A = ap.parse_args()
+PARTS = A.parts.split(',')
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOM = os.path.join(HERE, 'page', 'test-room.html')
 
@@ -38,11 +43,31 @@ BREAKS = {
     # the pieces ignore the pace and the tokens kept back (the room's budget)
     'snap-pace': ('tile-host.js', "if (!snaps.length || !S || now() - lastSnapAt < SNAP_MS) return;", "if (!snaps.length || !S) return;"),
     # movement sent with every position the game reports (not thinned to about 5 a second)
-    'move-pace': ('tile-host.js', "server.posChanged && t - lastMoveAt >= MOVE_MS", "server.posChanged"),
+    'move-pace': ('tile-host.js', "server.posChanged && t - lastMoveAt >= moveMs()", "server.posChanged"),
     # our blocks not added to a world that lacks them
     'no-our-blocks': ('tile-host.js', "if (!this.defs[66]) this.defs[66] = OUR_LIGHT;", ""),
     # the test room's delay knob doing nothing
     'no-delay': ('room', "function hop(c) { return c.i === 0 ? 0 : delay; }", "function hop(c) { return 0; }"),
+    # ---- stage 2 ----
+    # everyone arrives on the session's spawn, as in stage 1 (BT19)
+    'no-apart': ('tile-host.js', "if (me.arrival !== 'apart' || !S) return null;", "return null;"),
+    # names without their colour (BT6)
+    'no-colour': ('tile-host.js', "return (S.signed[id] ? '&f' : '&7') + (S.names[id] || DEFAULT_NAME);", "return (S.names[id] || DEFAULT_NAME);"),
+    # a removed player's events still applied (BT9)
+    'no-remove': ('tile-host.js', "if (S.removed[from]) return;   // BT9: nothing from someone the owner removed, in any copy", ""),
+    # no cap: a seventh joins (BT8)
+    'no-cap': ('tile-host.js', "if (!S.members[from] && memberCount() >= MAX_BUILDING) {", "if (false) {"),
+    # movement not stepping down as the session fills (BT8)
+    'no-step': ('tile-host.js', "function moveMs() { var n = memberCount(); return n <= 3 ? MOVE_MS : n === 4 ? 250 : n === 5 ? 333 : 400; }",
+                "function moveMs() { return MOVE_MS; }"),
+    # the trip goes at once, without the 5 seconds' warning (BT10)
+    'no-trip-wait': ('tile-host.js', "            if (left <= 0) {\n", "            if (true) {\n"),
+    # anyone walking into a gateway takes the session (BT10's closed door)
+    'no-closed-door': ('tile-host.js', "      if (live.you !== ownerId()) {\n        var now2", "      if (false) {\n        var now2"),
+    # every player the plain Builder (BT12): no skin name of ours
+    'no-skin': ('tile-host.js', "pStr(q, 'tbuilder-' + (cleanBuilder(builder) || 1));", "pStr(q, '');"),
+    # no top-right lines telling the room someone is building (BT20)
+    'no-status': ('tile-host.js', "      if (live.mode !== 'room' || !S || !sessionAlive()) return ['', ''];", "      return ['', ''];"),
 }
 
 results = []
@@ -64,7 +89,7 @@ def setup():
             text = open(src, encoding='utf-8').read(); assert text.count(old) == 1, A.brk
             open(os.path.join(tmp, where), 'w', encoding='utf-8').write(text.replace(old, new))
             overlay = tmp
-    return serve_room.start(A.tile, overlay, room=room)
+    return serve_room.start(A.tile, overlay, room=room, worlds=A.worlds)
 
 URL, SRV = setup()
 
@@ -94,6 +119,8 @@ def eid_of(f, room_id):
     return None
 def other(f, eid): return f.evaluate(f'[0,1,2].map(function (i) {{ return _Tile_TestOther({eid}, i); }})')
 def chat_lines(f, n=6): return [f.evaluate(f'UTF8ToString(_Tile_TestChatLine({i}))') for i in range(n)]
+import re
+def plain_lines(f, n=6): return [re.sub('&[0-9a-fA-F]', '', l) for l in chat_lines(f, n)]   # without colour codes (stage 2)
 def settled(fs):
     return all(st(f)['pending'] == 0 and st(f)['outstanding'] == 0 for f in fs)
 def same(fs):
@@ -172,8 +199,8 @@ def run(pg, D):
 
     # chat
     a.evaluate('(function (t) { var n = t.length * 4 + 1, p = _malloc(n); stringToUTF8(t, p, n); _Tile_TestSay(p); _free(p); })', 'Hello from Sam')
-    ok(tag + "Sam's chat line reaches Robin, with Sam's name", wait(lambda: any('Sam: Hello from Sam' in l for l in chat_lines(b)), 5 + D / 50), chat_lines(b))
-    ok(tag + 'and comes back to Sam in the order', wait(lambda: any('Sam: Hello from Sam' in l for l in chat_lines(a)), 5 + D / 50), chat_lines(a))
+    ok(tag + "Sam's chat line reaches Robin, with Sam's name", wait(lambda: any('Sam: Hello from Sam' in l for l in plain_lines(b)), 5 + D / 50), chat_lines(b))
+    ok(tag + 'and comes back to Sam in the order', wait(lambda: any('Sam: Hello from Sam' in l for l in plain_lines(a)), 5 + D / 50), chat_lines(a))
 
     # a big change: more than one message's worth
     place(a, [[x, 80, 50 + z, 45] for x in range(150) for z in range(10)])
@@ -229,16 +256,245 @@ def run(pg, D):
     place(a, [[60, 90, 60, 49]])
     ok(tag + 'Sam builds on alone in the session', wait(lambda: block(a, 60, 90, 60) == 49 and settled([a]), 5 + D / 50))
 
+
+# ---------------------------------------------------------------- stage 2 ----------------------------------------------------------------
+import math
+def cstr(f, expr): return f.evaluate(f'UTF8ToString({expr})')
+def status(f, which): return cstr(f, f'_Tile_TestStatus({which})')
+def label(f): return cstr(f, '_Tile_TestPauseTogether()')
+def press(f, what, arg=0): f.evaluate(f'_Tile_TestTogetherPress({what}, {arg})')
+def screen(f): return f.evaluate('__blocksTogether.describe()')
+def screen_open(f): return f.evaluate('_Tile_TestTogetherScreen(0)') == 1
+def other_name(f, eid, skin=0): return cstr(f, f'_Tile_TestOtherName({eid}, {skin})')
+def player(f): return f.evaluate('[0,1,2,3,4].map(function (i) { return _Tile_TestPlayer(i); })')
+def blocks_up(pg, copy, kind): return [m['payload'] for m in pg.evaluate('roomBlocks') if m['copy'] == copy and m['kind'] == kind]
+def say(f, text): f.evaluate('(function (t) { var n = t.length * 4 + 1, p = _malloc(n); stringToUTF8(t, p, n); _Tile_TestSay(p); _free(p); })', text)
+def world_load(pg, i, name, own):   # the room page (the copy's host) hands the copy a world
+    b = list(open(os.path.join(A.worlds, name), 'rb').read())
+    pg.evaluate("""(a) => { var f = document.querySelectorAll('#copies iframe')[a[0]];
+        f.contentWindow.postMessage({ action: 'tiles-protocol-down-blocks-payload', payload: { kind: 'world-load',
+          name: a[1], bytes: new Uint8Array(a[2]).buffer, own: a[3] } }, '*'); }""", [i, name, b, own])
+def walk_in(f, x, z_from, z_to):   # into a gateway's panes, as check_round9 does
+    f.evaluate(f'_Tile_TestMove({x}, 13, {z_from}, 0, 0)'); time.sleep(0.5)
+    f.evaluate(f'_Tile_TestMove({x}, 13, {z_to}, 0, 0)'); time.sleep(0.5)
+def facing(f, target):   # the game's own direction (Vec3_GetDirVector: x = sin(yaw), z = -cos(yaw)) against the way to target
+    p = player(f); yaw = math.radians(p[3])
+    dx, dz = target[0] - p[0], target[2] - p[2]; d = math.hypot(dx, dz) or 1
+    return (math.sin(yaw) * dx - math.cos(yaw) * dz) / d, d
+def has_line(f, line, n=8): return any(l == line for l in chat_lines(f, n))
+
+def run2(pg, D):
+    tag = f'[{D} ms] '
+    if not A.worlds: raise Exception('stage 2 needs --worlds')
+    EXP = json.load(open(os.path.join(A.worlds, 'expected.json')))
+    pg.goto(f'{URL}/test-room.html?copies=2&delay={D}&typed=3')
+    a, b = frames(pg)
+    ok(tag + 'S2 two copies in the room, playing alone', wait(lambda: ready_alone(a) and ready_alone(b), 60))
+    time.sleep(1.5)
+    rid = {'a': st(a)['you'], 'b': st(b)['you']}
+    ok(tag + 'S2 the pause menu has the new button: "Build together..." (BT20)', label(a) == 'Build together...', label(a))
+    # Sam in his own world (one door), Robin in his (two gates), changed
+    world_load(pg, 0, 'one-door.cw', True); world_load(pg, 1, 'two-gates.cw', True)
+    ok(tag + 'S2 both worlds open', wait(lambda: a.evaluate('_Tile_TestGetBlock(20,13,30)') in (67, 68) and b.evaluate('_Tile_TestGetBlock(40,13,20)') in (67, 68), 20))
+    time.sleep(1)
+    b.evaluate('_Tile_TestPlace(10, 13, 10, 1)'); b.evaluate('_Tile_TestChanged(1)')   # as a player's own block sets it
+    # Build together
+    press(a, -1)
+    d = screen(a)
+    ok(tag + 'S2 Build together opens its screen: the world, the Builder row, Start / Cancel', screen_open(a) and d and d['title'] == 'Build together in one-door'
+       and d['builders'] == 6 and d['buttons'] == ['Start', 'Cancel'], d)
+    ok(tag + "S2 the six Builders' pictures are ready, each different", wait(lambda: a.evaluate("""(function () { var p = [0,1,2,3,4,5].map(function (i) {
+        return Module.tileTogether.picture(i); }); if (p.some(function (x) { return !x; })) return false;
+        var k = p.map(function (x) { return Array.prototype.join.call(x, ','); }); return new Set(k).size === 6 &&
+        p.every(function (x) { var o = 0; for (var i = 3; i < x.length; i += 4) o += x[i] > 0; return o > 200; }); })()"""), 10))
+    press(a, 1, 1)
+    ok(tag + 'S2 a click picks the second Builder (framed)', screen(a)['sel'] == 1, screen(a)['sel'])
+    time.sleep(0.5)
+    pg.screenshot(path=f'{A.out}-s2-build-together-{D}ms.png')
+    press(a, 3, 0)
+    ok(tag + 'S2 Start: Sam is in a session, the screen closed', wait(lambda: in_session(a), 30) and wait(lambda: not screen_open(a), 3), st(a))
+    picked = blocks_up(pg, 0, 'builder-picked')
+    ok(tag + 'S2 the host hears the Builder picked (builder-picked 2)', picked and picked[-1]['builder'] == 2, picked)
+    ok(tag + 'S2 no "Server software" line; "You started building together in one-door"',
+       wait(lambda: any('You started building together in one-door' in l for l in plain_lines(a)), 10) and not any('Server software' in l for l in plain_lines(a, 10)),
+       chat_lines(a, 8))
+    ok(tag + 'S2 Sam\'s pause button now reads "Building together..."', label(a) == 'Building together...', label(a))
+    # Robin, not in it: the status lines, the button, the note
+    ok(tag + 'S2 Robin sees "Sam is building in one-door" and "Esc > Join Sam" top right (BT20)',
+       wait(lambda: 'Sam is building in one-door' in status(b, 1) and 'Esc > Join Sam' in status(b, 2), 10 + D / 50), (status(b, 1), status(b, 2)))
+    ok(tag + 'S2 and a yellow line once: "Sam started building together in one-door"', has_line(b, '&eSam started building together in one-door'), chat_lines(b, 8))
+    ok(tag + 'S2 Robin\'s button reads "Join Sam..."', label(b) == 'Join Sam...', label(b))
+    press(b, -1); d = screen(b)
+    ok(tag + "S2 Robin's Join screen: his own world changed, so Save and join / Join without saving / Cancel",
+       d['title'] == 'Join Sam in one-door' and d['buttons'] == ['Save and join', 'Join without saving', 'Cancel'] and 'two-gates' in d['line'], d)
+    ok(tag + "S2 the next free Builder is picked for him (Sam has the second), Sam's name under it (BT21)", d['sel'] == 0 and d['under'][1] == '&fSam', (d['sel'], d['under']))
+    time.sleep(0.5)
+    pg.screenshot(path=f'{A.out}-s2-join-{D}ms.png')
+    press(b, 3, 0)   # Save and join
+    ok(tag + 'S2 Save and join asks the host to save quietly, then joins', wait(lambda: in_session(b), 40) and len(blocks_up(pg, 1, 'save-quietly')) == 1, st(b))
+    ok(tag + 'S2 "You joined Sam in one-door"', wait(lambda: any('You joined Sam in one-door' in l for l in plain_lines(b)), 10), chat_lines(b))
+    ok(tag + "S2 Robin's status line says he's in the session", wait(lambda: 'Building together in one-door' in status(b, 1) and status(b, 2) == '', 5), (status(b, 1), status(b, 2)))
+    # arriving apart (BT19)
+    sam = player(a)
+    time.sleep(1)
+    cos, dist = facing(b, sam)
+    ok(tag + 'S2 Robin arrives at least about four blocks from Sam (BT19)', dist >= 3.5, (dist, player(b), sam))
+    ok(tag + 'S2 and faces him', cos > math.cos(math.radians(30)), (cos, player(b), sam))
+    # names, colours and Builders
+    ea, eb = eid_of(b, rid['a']), eid_of(a, rid['b'])
+    ok(tag + 'S2 Sam over his head in Robin\'s game: white (signed in), his Builder (BT6, BT12)',
+       wait(lambda: other_name(b, ea) == '&fSam' and other_name(b, ea, 1) == 'tbuilder-2', 10), (other_name(b, ea), other_name(b, ea, 1)))
+    ok(tag + "S2 Robin in Sam's game: white, the first Builder", wait(lambda: other_name(a, eb) == '&fRobin' and other_name(a, eb, 1) == 'tbuilder-1', 10 + D / 50),
+       (other_name(a, eb), other_name(a, eb, 1)))
+    ok(tag + 'S2 each game wears its own Builder too', other_name(a, 255, 1) == 'tbuilder-2' and other_name(b, 255, 1) == 'tbuilder-1',
+       (other_name(a, 255, 1), other_name(b, 255, 1)))
+    ok(tag + "S2 the skins came from the tile's own files (the page answered the game)", wait(lambda: st(a)['stats']['skins'] >= 2 and st(b)['stats']['skins'] >= 2, 10),
+       (st(a)['stats']['skins'], st(b)['stats']['skins']))
+    time.sleep(1)
+    pg.screenshot(path=f'{A.out}-s2-names-{D}ms.png')
+    # chat
+    say(b, 'hi Sam')
+    ok(tag + "S2 chat: Robin's line in Sam's game, his name white", wait(lambda: '&fRobin&f: hi Sam' in chat_lines(a), 5 + D / 50), chat_lines(a))
+    # a third, typed name
+    pg.evaluate('addCopy()'); c = frames(pg)[2]
+    ok(tag + 'S2 a third copy (Ada, a typed name)', wait(lambda: ready_alone(c), 60)); rid['c'] = st(c)['you']
+    ok(tag + 'S2 Ada hears of the session: her status lines', wait(lambda: 'Sam is building in one-door' in status(c, 1), 10 + D / 50), status(c, 1))
+    press(c, -1); d = screen(c)
+    ok(tag + "S2 Ada's Join screen: Join / Cancel, the third Builder picked, Sam and Robin under theirs",
+       d['buttons'] == ['Join', 'Cancel'] and d['sel'] == 2 and d['under'][1] == '&fSam' and d['under'][0] == '&fRobin' and d['line'].startswith('2 building'), d)
+    press(c, 3, 0)
+    ok(tag + 'S2 Ada joins', wait(lambda: in_session(c), 60), st(c))
+    ec = eid_of(a, rid['c'])
+    time.sleep(1)
+    ok(tag + 'S2 Ada too arrives apart from Sam, and not where Robin stands', facing(c, player(a))[1] >= 3.5 and
+       math.hypot(player(c)[0] - player(b)[0], player(c)[2] - player(b)[2]) >= 1.4 and facing(c, player(a))[0] > math.cos(math.radians(30)),
+       (player(a), player(b), player(c)))
+    ok(tag + "S2 Ada over her head in Sam's game: grey (a typed name)", wait(lambda: other_name(a, ec) == '&7Ada', 10 + D / 50), other_name(a, ec))
+    ok(tag + 'S2 Sam and Robin get a yellow "Ada joined"', has_line(a, '&eAda joined') and has_line(b, '&eAda joined'), (chat_lines(a, 8), chat_lines(b, 8)))
+    say(c, 'hello')
+    ok(tag + "S2 Ada's chat line, her name grey", wait(lambda: '&7Ada&f: hello' in chat_lines(b), 5 + D / 50), chat_lines(b))
+    # the session screen
+    press(a, -1); d = screen(a)
+    ok(tag + "S2 Sam's session screen: three rows, Remove on Robin's and Ada's only (BT9)", d['title'] == 'Building together in one-door' and len(d['rows']) == 3 and
+       [x['remove'] for x in d['ids']] == [0, 1, 1] and d['buttons'] == ['Change Builder...', 'Leave session'] and d['back'] == 1, d)
+    time.sleep(0.5)
+    pg.screenshot(path=f'{A.out}-s2-session-{D}ms.png')
+    press(a, 4)
+    press(b, -1); d = screen(b)
+    ok(tag + "S2 Robin's session screen: no Remove", [x['remove'] for x in d['ids']] == [0, 0, 0], d)
+    # Change Builder
+    press(b, 3, 0); press(b, 1, 3); press(b, 3, 0); press(b, 4)
+    ok(tag + "S2 Robin changes to the fourth Builder: Sam's game shows it", wait(lambda: other_name(a, eb, 1) == 'tbuilder-4', 10 + D / 50), other_name(a, eb, 1))
+    # Remove
+    press(a, -1); press(a, 2, 2); press(a, 4)
+    ok(tag + 'S2 Sam removes Ada: she plays on alone, told so', wait(lambda: st(c)['status'] == 'alone' and c.evaluate('_Tile_TogetherState()') == 0, 10 + D / 50)
+       and wait(lambda: has_line(c, '&eYou were removed from this session'), 5), (st(c)['status'], chat_lines(c, 8)))
+    ok(tag + 'S2 Sam and Robin: "Ada was removed from this session", her Builder gone', wait(lambda: has_line(b, '&eAda was removed from this session'), 5 + D / 50)
+       and wait(lambda: other(a, ec)[0] != other(a, ec)[0], 5), chat_lines(b, 8))
+    joined_again = c.evaluate('__blocksTogether.join()')
+    press(c, -1); d = screen(c); press(c, 4)
+    ok(tag + "S2 Ada can't join again (Join greyed, \"You were removed from this session\")", not joined_again and d and d['line'] == 'You were removed from this session' and d['off'][:1] == [1], d)
+    w = st(a)['session']['w']
+    c.evaluate(f'__blocksTogether.rawSend({{ t: "b", w: {w}, c: [5, 13, 5, 41] }})')
+    c.evaluate(f'__blocksTogether.rawSend({{ t: "join", w: {w}, who: "Ada", b: 3 }})')
+    time.sleep(1.5 + 3 * D / 1000)
+    ok(tag + "S2 a removed copy's blocks and joins are ignored by every copy", block(a, 5, 13, 5) != 41 and block(b, 5, 13, 5) != 41 and len(st(a)['session']['members']) == 2,
+       (block(a, 5, 13, 5), st(a)['session']['members']))
+    # the gateway trip (BT10)
+    g1 = EXP['two-gates']['gateways'][0]
+    pg.evaluate('(g) => { roomTrip = { uri: "at://test/two-gates", name: "Two gates", arrive: { box: g.box, axis: g.axis } }; roomWorlds["at://test/two-gates"] = "two-gates.cw"; }', g1)
+    n0 = len(pg.evaluate('roomLog'))
+    walk_in(b, 20.5, 32.5, 30.5)
+    ok(tag + 'S2 Robin walks into the gateway: "Only Sam can take the session through a gateway."',
+       wait(lambda: has_line(b, '&eOnly Sam can take the session through a gateway.', 6), 5), chat_lines(b, 6))
+    ok(tag + 'S2 and nothing goes to the host or the room', not any(m.get('session') for m in blocks_up(pg, 1, 'gateway-entered')) and
+       not any(r['t'] in ('trip', 'go') for r in pg.evaluate('roomLog')[n0:]))
+    b.evaluate('_Tile_TestMove(24.5, 13, 36.5, 0, 0)')
+    a.evaluate('_Tile_TestMove(20.5, 13, 36.5, 0, 0)'); time.sleep(0.5)
+    walk_in(a, 20.5, 32.5, 30.5)
+    ok(tag + 'S2 Sam walks in: his host hears gateway-entered with session: true', wait(lambda: any(m.get('session') for m in blocks_up(pg, 0, 'gateway-entered')), 5),
+       blocks_up(pg, 0, 'gateway-entered'))
+    ok(tag + 'S2 everyone gets the warning in the middle: "Sam is taking everyone to Two gates in ... s"',
+       wait(lambda: 'Sam is taking everyone to Two gates in' in status(b, 100), 5 + D / 50), status(b, 100))
+    ok(tag + 'S2 and a yellow line', has_line(b, '&eSam is taking everyone to Two gates in 5 s', 6), chat_lines(b, 6))
+    time.sleep(1)
+    pg.screenshot(path=f'{A.out}-s2-trip-{D}ms.png')
+    ok(tag + "S2 the trip: both arrive in Two gates (the world from each one's own host)",
+       wait(lambda: st(a)['session']['name'] == 'Two gates' and in_session(a) and in_session(b) and gsum(a) == msum(a) == gsum(b) == msum(b) and
+            block(a, 40, 13, 20) in (67, 68), 30 + D / 20), (st(a)['session'], gsum(a), msum(a), gsum(b), msum(b)))
+    log = pg.evaluate('roomLog')[n0:]
+    tr = [r for r in log if r['t'] == 'trip']; go = [r for r in log if r['t'] == 'go']
+    ok(tag + 'S2 the trip went about 5 s after the warning', tr and go and go[0]['at'] - tr[0]['at'] >= 4500, [(r['t'], r['at']) for r in tr + go])
+    ok(tag + 'S2 each copy asked its own host for the world', len(blocks_up(pg, 0, 'world-fetch')) == 1 and len(blocks_up(pg, 1, 'world-fetch')) == 1)
+    arr = g1['arrive']['pos']
+    near = lambda f: math.hypot(player(f)[0] - arr[0], player(f)[2] - arr[2]) < 0.75
+    ok(tag + 'S2 both stand one step out of the matching gateway', wait(lambda: near(a) and near(b), 10), (player(a), player(b), arr))
+    place(a, [[30, 13, 10, 41]])
+    ok(tag + 'S2 building goes on in the new world', wait(lambda: block(b, 30, 13, 10) == 41, 5 + D / 50))
+    # Leave session through the screen (BT24)
+    press(b, -1); press(b, 3, 1)
+    ok(tag + "S2 Leave session: Robin plays on alone in the session's world as it stood", wait(lambda: st(b)['status'] == 'alone' and b.evaluate('_Tile_TogetherState()') == 0
+       and block(b, 30, 13, 10) == 41, 10), st(b)['status'])
+    ok(tag + 'S2 Sam: "Robin left"', wait(lambda: has_line(a, '&eRobin left', 6), 5 + D / 50), chat_lines(a, 6))
+    # a host's world-load during a session does nothing (BT25)
+    s0 = gsum(a); world_load(pg, 0, 'one-door.cw', True); time.sleep(2)
+    ok(tag + "S2 a host's world-load in a session is ignored (BT25)", gsum(a) == s0 and in_session(a))
+    # outside a room: no button
+    pg2 = pg.context.browser.new_page(); pg2.goto(f'{URL}/')
+    wait(lambda: pg2.evaluate('typeof _Tile_TestWorldSum === "function" && _Tile_TestWorldSum() !== 0'), 60); time.sleep(2)
+    ok(tag + "S2 outside a room the pause menu is version 7's (no button)", pg2.evaluate('UTF8ToString(_Tile_TestPauseTogether())') == '')
+    pg2.close()
+
+def run_cap(pg, D):
+    tag = f'[{D} ms] '
+    pg.goto(f'{URL}/test-room.html?copies=7&delay={D}&names=Sam,Robin,Ada,Kit,Lee,Max,Jo')
+    fs = frames(pg)
+    ok(tag + 'CAP seven copies load', wait(lambda: all(ready_alone(f) for f in fs), 240))
+    time.sleep(2)
+    wait(lambda: fs[0].evaluate('__blocksTogether.start()') or st(fs[0])['status'] != 'alone', 10)
+    ok(tag + 'CAP Sam starts', wait(lambda: in_session(fs[0]), 60))
+    for i in range(1, 6):
+        wait(lambda: fs[i].evaluate('__blocksTogether.join()') or st(fs[i])['status'] != 'alone', 10)
+        ok(tag + f'CAP copy {i + 1} joins', wait(lambda: in_session(fs[i]), 120), st(fs[i]))
+    ok(tag + 'CAP six building', len(st(fs[0])['session']['members']) == 6)
+    press(fs[6], -1); d = screen(fs[6]); press(fs[6], 4)
+    ok(tag + 'CAP the seventh sees "This session is full (6 building)", Join greyed (BT8)', d and d['line'] == 'This session is full (6 building)' and d['off'][:1] == [1],
+       (d, st(fs[6])['session']))
+    w = st(fs[0])['session']['w']
+    fs[6].evaluate(f'__blocksTogether.rawSend({{ t: "join", w: {w}, who: "Jo", b: 1 }})')
+    time.sleep(2 + 3 * D / 1000)
+    ok(tag + 'CAP a seventh join sent anyway is ignored by every copy', all(len(st(f)['session']['members']) == 6 for f in fs[:6]) and st(fs[6])['status'] == 'alone',
+       [len(st(f)['session']['members']) for f in fs[:6]])
+    ok(tag + 'CAP movement steps down: one update every 400 ms with six', st(fs[0])['moveMs'] == 400, st(fs[0])['moveMs'])
+    # every copy moving all the time (a step every 50 ms, inside each page), for 6 s
+    for i in range(6):
+        fs[i].evaluate(f'''window.__walk = setInterval(function () {{ var k = (window.__wk = (window.__wk || 0) + 1);
+            _Tile_TestMove({10.5 + i * 3} + (k % 2), 70, 100.5 + (k % 40) * 0.25, 90, 0); }}, 50)''')
+    time.sleep(1)
+    log0 = len(pg.evaluate('roomLog')); t0 = time.time()
+    time.sleep(6)
+    secs = time.time() - t0
+    for i in range(6): fs[i].evaluate('clearInterval(window.__walk)')
+    moves = [r for r in pg.evaluate('roomLog')[log0:] if r['t'] == 'm']
+    per = len(moves) / secs / 6
+    ok(tag + "CAP six moving: about 2.5 updates a second each (at most 3.2), the room's budget clear", per <= 3.2 and pg.evaluate('roomLimits.length') == 0,
+       (round(per, 2), pg.evaluate('roomLimits')))
+    print(f'    {tag}movement with six: {per:.2f} a second each, {len(moves) / secs:.1f} in all')
+
 with sync_playwright() as p:
     br = p.chromium.launch(args=['--use-gl=swiftshader', '--enable-unsafe-swiftshader'])
-    for D in [int(x) for x in A.delays.split(',')]:
-        pg = br.new_page(viewport={'width': 1400, 'height': 900})
+    runs = [('1', run, d) for d in A.delays.split(',')] + [('2', run2, d) for d in A.delays.split(',')] + \
+           [('cap', run_cap, d) for d in A.cap_delays.split(',')]
+    for part, fn, D in runs:
+        if part not in PARTS: continue
+        D = int(D)
+        pg = br.new_page(viewport={'width': 1400, 'height': 900} if part != 'cap' else {'width': 1400, 'height': 1700})
         errors = []
         pg.on('pageerror', lambda e: errors.append(str(e)))
-        try: run(pg, D)
-        except Exception as e: ok(f'[{D} ms] the run finished', False, repr(e)[:300])
-        pg.screenshot(path=f'{A.out}-{D}ms.png')
-        ok(f'[{D} ms] no errors on the page', not errors, errors[:3])
+        try: fn(pg, D)
+        except Exception as e: ok(f'[{D} ms] {part}: the run finished', False, repr(e)[:300])
+        pg.screenshot(path=f'{A.out}-{part}-{D}ms.png')
+        ok(f'[{D} ms] {part}: no errors on the page', not errors, errors[:3])
         pg.close()
     if A.worlds:
         # a world without our blocks (portal_worlds' edge.cw) gets the torch and the panes; one that has them keeps its own

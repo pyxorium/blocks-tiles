@@ -283,16 +283,20 @@ index c9a2d294c..399c5bf80 100644
  
  void MiscOptionsScreen_Show(void) {
 diff --git a/src/Menus.c b/src/Menus.c
-index eca96b04f..74a9f4f0b 100644
+index eca96b04f..ebf398c02 100644
 --- a/src/Menus.c
 +++ b/src/Menus.c
-@@ -512,7 +512,679 @@ static void PauseScreenBase_AddWidgets(struct PauseScreen* s, int width) {
+@@ -512,7 +512,969 @@ static void PauseScreenBase_AddWidgets(struct PauseScreen* s, int width) {
  /*########################################################################################################################*
  *-------------------------------------------------------PauseScreen-------------------------------------------------------*
  *#########################################################################################################################*/
 +#ifdef CC_TILE_ROLL
 +static struct Widget* pause_widgets[1 + 6 + 2 + 2];
 +static struct ButtonWidget pause_newWorld, pause_above;   /* Mandala Blocks tile: "New world..." and "View from above..." */
++#elif defined CC_TILE_TOGETHER
++static struct Widget* pause_widgets[1 + 6 + 2 + 1];
++static struct ButtonWidget pause_together;   /* building together (stage 2, BT20): the wide button under the six */
++static cc_bool pause_hasTogether;
 +#else
  static struct Widget* pause_widgets[1 + 6 + 2];
 +#endif
@@ -963,10 +967,296 @@ index eca96b04f..74a9f4f0b 100644
 +	AboutScreen_Show();
 +}
 +#endif
++
++#ifdef CC_TILE_TOGETHER
++/*########################################################################################################################*
++*-----------------------------------------------------TogetherScreen------------------------------------------------------*
++*#########################################################################################################################*/
++/* Thunderbird Blocks tile, building together (stage 2, BT20 and BT21; owner, Dec 9: the mockup approved as drawn): one
++   screen for Build together, Join, the session and Change Builder. The page (Module.tileTogether, tile-host.js) says
++   what it holds and does what its buttons mean; this only draws it in the game's own menu style and passes the clicks
++   on. Its parts, each left out when the page gives nothing: a title; a line under it; "Your Builder" and the row of six
++   Builders (pictures from the page, the chosen one framed, a name under those someone in the session uses); up to six
++   rows of people (a small Builder, the name in white or grey, Remove); up to three buttons; Back to game at the bottom.
++   When the page's version changes the screen is built again in place; an empty title closes it. */
++extern int  Tile_TogText(const char* key, int i, char* buf, int len);
++extern int  Tile_TogNum(const char* key, int i);
++extern void Tile_TogDo(int what, int arg);
++extern int  Tile_TogPicture(int i, void* rgba);
++#define TOG_DO_OPEN    0   /* the pause menu's (or the "..." screen's) button */
++#define TOG_DO_BUILDER 1   /* a Builder picked: arg 0 to 5 */
++#define TOG_DO_REMOVE  2   /* Remove on row arg */
++#define TOG_DO_BUTTON  3   /* button arg */
++#define TOG_DO_CLOSED  4   /* the screen closed (Back to game or Escape) */
++#define TOG_BUILDERS 6
++#define TOG_ROWS     6
++#define TOG_BUTTONS  3
++static struct TogetherScreen {
++	Screen_Body
++	struct FontDesc titleFont, textFont;
++	struct TextWidget title, line, heading, under[TOG_BUILDERS], rowName[TOG_ROWS];
++	struct ButtonWidget pick[TOG_BUILDERS], remove[TOG_ROWS], btns[TOG_BUTTONS], back;
++	struct Texture pics[TOG_BUILDERS];
++	int builders, rows, buttons, version, sel;
++	int rowBuilder[TOG_ROWS];
++	cc_bool rowRemove[TOG_ROWS];
++	cc_bool open, hasBack;
++} TogetherScreen;
++static struct Widget* together_widgets[3 + 2 * TOG_BUILDERS + 2 * TOG_ROWS + TOG_BUTTONS + 1];
++
++static void Tog_Text(const char* key, int i, cc_string* out) {
++	char raw[256];
++	out->length = 0;
++	if (Tile_TogText(key, i, raw, sizeof(raw))) String_AppendUtf8(out, raw, String_Length(raw));
++}
++static void Tog_SetText(struct TextWidget* w, const char* key, int i, struct FontDesc* font) {
++	cc_string str; char buffer[STRING_SIZE * 2];
++	String_InitArray(str, buffer);
++	Tog_Text(key, i, &str);
++	TextWidget_Set(w, &str, font);
++}
++static void Tog_SetButton(struct ButtonWidget* w, const char* key, int i, struct FontDesc* font) {
++	cc_string str; char buffer[STRING_SIZE * 2];
++	String_InitArray(str, buffer);
++	Tog_Text(key, i, &str);
++	ButtonWidget_Set(w, &str, font);
++}
++static void TogetherScreen_Pick(void* screen, void* widget) {
++	struct TogetherScreen* s = (struct TogetherScreen*)screen;
++	Tile_TogDo(TOG_DO_BUILDER, (int)((struct ButtonWidget*)widget - s->pick));
++}
++static void TogetherScreen_Remove(void* screen, void* widget) {
++	struct TogetherScreen* s = (struct TogetherScreen*)screen;
++	Tile_TogDo(TOG_DO_REMOVE, (int)((struct ButtonWidget*)widget - s->remove));
++}
++static void TogetherScreen_Button(void* screen, void* widget) {
++	struct TogetherScreen* s = (struct TogetherScreen*)screen;
++	Tile_TogDo(TOG_DO_BUTTON, (int)((struct ButtonWidget*)widget - s->btns));
++}
++static void TogetherScreen_Back(void* screen, void* widget) {
++	Gui_Remove((struct Screen*)&TogetherScreen);
++}
++
++static void TogetherScreen_FreePics(struct TogetherScreen* s) {
++	int i;
++	for (i = 0; i < TOG_BUILDERS; i++) Gfx_DeleteTexture(&s->pics[i].ID);
++}
++static void TogetherScreen_MakePics(struct TogetherScreen* s) {
++	BitmapCol pixels[16 * 32];
++	struct Bitmap bmp;
++	int i;
++	TogetherScreen_FreePics(s);
++	for (i = 0; i < TOG_BUILDERS; i++) {
++		if (!Tile_TogPicture(i, pixels)) continue;
++		Bitmap_Init(bmp, 16, 32, pixels);
++		s->pics[i].ID = Gfx_CreateTexture(&bmp, 0, false);
++		s->pics[i].uv.u1 = 0.0f; s->pics[i].uv.v1 = 0.0f;
++		s->pics[i].uv.u2 = 1.0f; s->pics[i].uv.v2 = 1.0f;
++	}
++}
++static void TogetherScreen_ContextLost(void* screen) {
++	struct TogetherScreen* s = (struct TogetherScreen*)screen;
++	TogetherScreen_FreePics(s);
++	Font_Free(&s->titleFont);
++	Font_Free(&s->textFont);
++	Screen_ContextLost(screen);
++}
++static void TogetherScreen_ContextRecreated(void* screen) {
++	struct TogetherScreen* s = (struct TogetherScreen*)screen;
++	int i;
++	Screen_UpdateVb(s);
++	Gui_MakeTitleFont(&s->titleFont);
++	Gui_MakeBodyFont(&s->textFont);
++	Tog_SetText(&s->title, "title", 0, &s->titleFont);
++	Tog_SetText(&s->line,  "line",  0, &s->textFont);
++	Tog_SetText(&s->heading, "heading", 0, &s->textFont);
++	for (i = 0; i < s->builders; i++) {
++		ButtonWidget_SetConst(&s->pick[i], "", &s->titleFont);
++		Tog_SetText(&s->under[i], "under", i, &s->textFont);
++	}
++	for (i = 0; i < s->rows; i++) {
++		Tog_SetText(&s->rowName[i], "row", i, &s->titleFont);
++		if (s->rowRemove[i]) ButtonWidget_SetConst(&s->remove[i], "Remove", &s->textFont);
++	}
++	for (i = 0; i < s->buttons; i++) Tog_SetButton(&s->btns[i], "button", i, &s->titleFont);
++	if (s->hasBack) ButtonWidget_SetConst(&s->back, "Back to game", &s->titleFont);
++	TogetherScreen_MakePics(s);
++}
++/* fits a 640 x 360 box, as About does: the Builder row 6 x 84 wide; the rows 46 apart */
++static void TogetherScreen_Layout(void* screen) {
++	struct TogetherScreen* s = (struct TogetherScreen*)screen;
++	int i, x, top = s->rows ? -170 : -150, y;
++	Widget_SetLocation(&s->title, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, top);
++	Widget_SetLocation(&s->line,  ANCHOR_CENTRE, ANCHOR_CENTRE, 0, top + 30);
++	Widget_SetLocation(&s->heading, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -86);
++	for (i = 0; i < s->builders; i++) {
++		x = (i * 84) - (s->builders - 1) * 42;
++		Widget_SetLocation(&s->pick[i],  ANCHOR_CENTRE, ANCHOR_CENTRE, x, -6);
++		Widget_SetLocation(&s->under[i], ANCHOR_CENTRE, ANCHOR_CENTRE, x, 62);
++	}
++	for (i = 0; i < s->rows; i++) {
++		y = top + 60 + i * 46;
++		Widget_SetLocation(&s->rowName[i], ANCHOR_CENTRE, ANCHOR_CENTRE, -60, y);
++		if (s->rowRemove[i]) Widget_SetLocation(&s->remove[i], ANCHOR_CENTRE, ANCHOR_CENTRE, 190, y);
++	}
++	y = s->rows ? top + 60 + s->rows * 46 + 14 : 110;
++	for (i = 0; i < s->buttons; i++) {
++		x = s->buttons == 1 ? 0 : (s->buttons == 2 ? (i ? 105 : -105) : (i - 1) * 210);
++		Widget_SetLocation(&s->btns[i], ANCHOR_CENTRE, ANCHOR_CENTRE, x, y);
++	}
++	if (s->hasBack) Menu_LayoutBack(&s->back);
++}
++static void TogetherScreen_Init(void* screen) {
++	struct TogetherScreen* s = (struct TogetherScreen*)screen;
++	int i;
++	s->widgets    = together_widgets;
++	s->numWidgets = 0;
++	s->maxWidgets = Array_Elems(together_widgets);
++	s->version  = Tile_TogNum("version", 0);
++	s->builders = Tile_TogNum("builders", 0); if (s->builders < 0 || s->builders > TOG_BUILDERS) s->builders = 0;
++	s->rows     = Tile_TogNum("rows", 0);     if (s->rows < 0 || s->rows > TOG_ROWS) s->rows = 0;
++	s->buttons  = Tile_TogNum("buttons", 0);  if (s->buttons < 0 || s->buttons > TOG_BUTTONS) s->buttons = 0;
++	s->sel      = Tile_TogNum("sel", 0);
++	s->hasBack  = Tile_TogNum("back", 0) != 0;
++	TextWidget_Add(s, &s->title);
++	TextWidget_Add(s, &s->line);
++	TextWidget_Add(s, &s->heading);
++	s->line.color = PackedCol_Make(200, 200, 200, 255);
++	for (i = 0; i < s->builders; i++) {
++		ButtonWidget_Add(s, &s->pick[i], 76, TogetherScreen_Pick);
++		s->pick[i].minHeight = Display_ScaleY(108);
++	}
++	for (i = 0; i < s->builders; i++) TextWidget_Add(s, &s->under[i]);
++	for (i = 0; i < s->rows; i++) {
++		TextWidget_Add(s, &s->rowName[i]);
++		s->rowBuilder[i] = Tile_TogNum("rowBuilder", i);
++		s->rowRemove[i] = Tile_TogNum("rowRemove", i) != 0;
++		if (s->rowRemove[i]) ButtonWidget_Add(s, &s->remove[i], 110, TogetherScreen_Remove);
++	}
++	for (i = 0; i < s->buttons; i++) {
++		ButtonWidget_Add(s, &s->btns[i], s->buttons == 3 ? 200 : 200, TogetherScreen_Button);
++		if (Tile_TogNum("buttonOff", i)) Widget_SetDisabled(&s->btns[i], true);
++	}
++	if (s->hasBack) ButtonWidget_Add(s, &s->back, 400, TogetherScreen_Back);
++	s->maxVertices = Screen_CalcDefaultMaxVertices(s);
++	s->selectedI = -1;
++}
++static void TogetherScreen_Rebuild(struct TogetherScreen* s) {
++	TogetherScreen_ContextLost(s);
++	Mem_Set(s->pics, 0, sizeof(s->pics));
++	TogetherScreen_Init(s);
++	TogetherScreen_ContextRecreated(s);
++	TogetherScreen_Layout(s);
++	s->dirty = true;
++}
++static void TogetherScreen_Update(void* screen, float delta) {
++	struct TogetherScreen* s = (struct TogetherScreen*)screen;
++	char raw[8];
++	if (Tile_TogNum("version", 0) == s->version) return;
++	if (!Tile_TogText("title", 0, raw, sizeof(raw))) { Gui_Remove((struct Screen*)s); return; }
++	TogetherScreen_Rebuild(s);
++}
++static void TogetherScreen_Render(void* screen, float delta) {
++	struct TogetherScreen* s = (struct TogetherScreen*)screen;
++	PackedCol frame = PackedCol_Make(243, 227, 176, 255);
++	struct Texture t;
++	int i, h, w;
++	MenuScreen_Render2(screen, delta);
++	for (i = 0; i < s->builders; i++) {
++		struct ButtonWidget* b = &s->pick[i];
++		if (i == s->sel) {
++			int k = Display_ScaleX(2);
++			Gfx_Draw2DFlat(b->x - k, b->y - k, b->width + 2 * k, k, frame);
++			Gfx_Draw2DFlat(b->x - k, b->y + b->height, b->width + 2 * k, k, frame);
++			Gfx_Draw2DFlat(b->x - k, b->y, k, b->height, frame);
++			Gfx_Draw2DFlat(b->x + b->width, b->y, k, b->height, frame);
++		}
++		if (!s->pics[i].ID) continue;
++		t = s->pics[i];
++		h = (b->height - Display_ScaleY(12)) / 32 * 32; if (h < 32) h = b->height - 4;
++		w = h / 2;
++		t.x = b->x + (b->width - w) / 2; t.y = b->y + (b->height - h) / 2; t.width = w; t.height = h;
++		Texture_Render(&t);
++	}
++	for (i = 0; i < s->rows; i++) {
++		int k = s->rowBuilder[i];
++		struct TextWidget* n = &s->rowName[i];
++		if (k < 0 || k >= TOG_BUILDERS || !s->pics[k].ID) continue;
++		t = s->pics[k];
++		h = Display_ScaleY(36); w = h / 2;
++		t.x = Display_ScaleX(0) + (Window_UI.Width / 2) - Display_ScaleX(250); t.y = n->y + (n->height - h) / 2;
++		t.width = w; t.height = h;
++		Texture_Render(&t);
++	}
++}
++static void TogetherScreen_Free(void* screen) {
++	struct TogetherScreen* s = (struct TogetherScreen*)screen;
++	s->open = false;
++	Tile_TogDo(TOG_DO_CLOSED, 0);
++}
++static const struct ScreenVTABLE TogetherScreen_VTABLE = {
++	TogetherScreen_Init,   TogetherScreen_Update, TogetherScreen_Free,
++	TogetherScreen_Render, Screen_BuildMesh,
++	Menu_InputDown,        Screen_InputUp,    Screen_TKeyPress, Screen_TText,
++	Menu_PointerDown,      Screen_PointerUp,  Menu_PointerMove, Screen_TMouseScroll,
++	TogetherScreen_Layout, TogetherScreen_ContextLost, TogetherScreen_ContextRecreated,
++	Menu_PadAxis
++};
++static void TogetherScreen_Show(void) {
++	struct TogetherScreen* s = &TogetherScreen;
++	s->grabsInput = true;
++	s->closable   = true;
++	s->open       = true;
++	s->VTABLE     = &TogetherScreen_VTABLE;
++	Gui_Add((struct Screen*)s, GUI_PRIORITY_MENU);
++}
++/* the pause menu's and the "..." screen's button: the page makes the screen, then it opens (new before old closes) */
++void Tile_TogetherOpen(struct Screen* from) {
++	char raw[8];
++	Tile_TogDo(TOG_DO_OPEN, 0);
++	if (!Tile_TogText("title", 0, raw, sizeof(raw))) return;
++	TogetherScreen_Show();
++	if (from) Gui_Remove(from);
++}
++static void Pause_Together(void* a, void* b) { Tile_TogetherOpen((struct Screen*)&PauseScreen); }
++/* the label of the pause menu's button (empty: no button; outside a room) */
++int Tile_TogetherLabel(cc_string* out) {
++	Tog_Text("label", 0, out);
++	return out->length;
++}
++/* For the checks (Tile_TestTogetherScreen): open? and close it */
++int Tile_TogetherScreenOpen(int close) {
++	int open = TogetherScreen.open;
++	if (open && close) Gui_Remove((struct Screen*)&TogetherScreen);
++	return open;
++}
++/* For the checks: press the pause menu's button as a click would, or a button on the session's screen */
++void Tile_TogetherPress(int what, int arg) {
++	if (what < 0) { Tile_TogetherOpen(NULL); return; }
++	if (what == TOG_DO_BUILDER && arg >= 0 && arg < TOG_BUILDERS) { TogetherScreen_Pick(&TogetherScreen, &TogetherScreen.pick[arg]); return; }
++	if (what == TOG_DO_REMOVE  && arg >= 0 && arg < TOG_ROWS && TogetherScreen.rowRemove[arg]) { TogetherScreen_Remove(&TogetherScreen, &TogetherScreen.remove[arg]); return; }
++	if (what == TOG_DO_BUTTON  && arg >= 0 && arg < TOG_BUTTONS)  { TogetherScreen_Button(&TogetherScreen, &TogetherScreen.btns[arg]); return; }
++	if (what == TOG_DO_CLOSED) TogetherScreen_Back(&TogetherScreen, NULL);
++}
++/* For the checks: the pause menu's button as it reads now (the pause menu opened, the button read, closed again) */
++int Tile_TogetherPauseLabel(char* buf, int len) {
++	int n = 0;
++	Gui_ShowPauseMenu();
++	if (pause_hasTogether) {
++		cc_string str; char raw[STRING_SIZE];
++		String_InitArray(str, raw);
++		Tile_TogetherLabel(&str);
++		n = String_CopyToRaw(buf, len - 1, &str);
++	}
++	buf[n] = '\0';
++	Gui_Remove((struct Screen*)&PauseScreen);
++	return n;
++}
++#endif
  
  static void PauseScreen_CheckHacksAllowed(void* screen) {
  	struct PauseScreen* s = (struct PauseScreen*)screen;
-@@ -528,13 +1200,63 @@ static void PauseScreen_ContextRecreated(void* screen) {
+@@ -528,13 +1490,98 @@ static void PauseScreen_ContextRecreated(void* screen) {
  	struct FontDesc titleFont;
  	PauseScreenBase_ContextRecreated(s, &titleFont);
  
@@ -979,6 +1269,14 @@ index eca96b04f..74a9f4f0b 100644
 +#endif
 +#else
  	ButtonWidget_SetConst(&s->quit, "Quit game", &titleFont);
++#endif
++#if defined CC_TILE_TOGETHER && !defined CC_TILE_ROLL
++	if (pause_hasTogether) {
++		cc_string str; char raw[STRING_SIZE];
++		String_InitArray(str, raw);
++		Tile_TogetherLabel(&str);
++		ButtonWidget_Set(&pause_together, &str, &titleFont);
++	}
 +#endif
  	PauseScreen_CheckHacksAllowed(s);
  	Font_Free(&titleFont);
@@ -1002,6 +1300,19 @@ index eca96b04f..74a9f4f0b 100644
 +		Widget_SetLocation(&s->quit,  ANCHOR_MAX,    ANCHOR_MIN,    5,    5);
 +		Widget_SetLocation(&s->title, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -180);
 +		return;
++#endif
++#ifdef CC_TILE_TOGETHER
++		/* building together (BT20): the six in the column as Mandala Blocks' (a little closer), the wide button under them */
++		if (pause_hasTogether) {
++			for (i = 0; i < s->descsCount; i++) {
++				Widget_SetLocation(&s->btns[i], ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -135 + i * 42);
++			}
++			Widget_SetLocation(&pause_together, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -135 + s->descsCount * 42);
++			Menu_LayoutBack(&s->back);
++			Widget_SetLocation(&s->quit,  ANCHOR_MAX,    ANCHOR_MIN,    5,    5);
++			Widget_SetLocation(&s->title, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -180);
++			return;
++		}
 +#endif
 +		for (i = 0; i < s->descsCount; i++) {
 +			Widget_SetLocation(&s->btns[i], ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -112 + i * 45);
@@ -1027,10 +1338,24 @@ index eca96b04f..74a9f4f0b 100644
 +		return;
 +	}
 +#endif
++#ifdef CC_TILE_TOGETHER
++	/* building together (BT20): the six a row higher and the wide button under them, where Mandala Blocks has its row */
++	if (pause_hasTogether) {
++		int i;
++		for (i = 0; i < s->descsCount; i++) {
++			Widget_SetLocation(&s->btns[i], ANCHOR_CENTRE, ANCHOR_CENTRE, s->descs[i].x, s->descs[i].y - 25);
++		}
++		Widget_SetLocation(&pause_together, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, 75);
++		Menu_LayoutBack(&s->back);
++		Widget_SetLocation(&s->quit,  ANCHOR_MAX,    ANCHOR_MAX,    5,    5);
++		Widget_SetLocation(&s->title, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -125);
++		return;
++	}
++#endif
  	Menu_LayoutButtons(s->btns, s->descs, s->descsCount);
  	Menu_LayoutBack(&s->back);
  	Widget_SetLocation(&s->quit,  ANCHOR_MAX,    ANCHOR_MAX,    5,    5);
-@@ -561,7 +1283,26 @@ static void PauseScreen_Init(void* screen) {
+@@ -561,7 +1608,41 @@ static void PauseScreen_Init(void* screen) {
  	s->descs      = descs;
  	s->descsCount = Array_Elems(descs);
  	PauseScreenBase_AddWidgets(s, 300);
@@ -1050,6 +1375,21 @@ index eca96b04f..74a9f4f0b 100644
 +		s->widgets[1 + s->descsCount + 1] = ab;
 +	}
 +	s->selectedI = -1;   /* opens with nothing highlighted, so stepping always starts from the top */
++#elif defined CC_TILE_TOGETHER
++	/* building together (BT20): in a room, the wide button under the six (its words from the page); outside a room
++	   there is none and the menu is version 7's. Stepping order: title, the six, the button, Back to game, About. */
++	{
++		cc_string str; char raw[STRING_SIZE];
++		String_InitArray(str, raw);
++		pause_hasTogether = Tile_TogetherLabel(&str) > 0;
++	}
++	if (pause_hasTogether) {
++		int i, n;
++		ButtonWidget_Add(s, &pause_together, 400, Pause_Together);
++		n = s->numWidgets;
++		for (i = n - 1; i > 1 + s->descsCount; i--) s->widgets[i] = s->widgets[i - 1];
++		s->widgets[1 + s->descsCount] = (struct Widget*)&pause_together;
++	}
 +#endif
 +#else
  	ButtonWidget_Add(s, &s->quit, 120, PauseScreenBase_Quit);
@@ -1057,7 +1397,7 @@ index eca96b04f..74a9f4f0b 100644
  	s->maxVertices = Screen_CalcDefaultMaxVertices(s);
  
  	if (Server.IsSinglePlayer) return;
-@@ -569,6 +1310,21 @@ static void PauseScreen_Init(void* screen) {
+@@ -569,6 +1650,21 @@ static void PauseScreen_Init(void* screen) {
  	s->btns[4].flags = WIDGET_FLAG_DISABLED;
  }
  
@@ -1079,7 +1419,7 @@ index eca96b04f..74a9f4f0b 100644
  static void PauseScreen_Free(void* screen) {
  	Event_Unregister_(&UserEvents.HackPermsChanged, screen, PauseScreen_CheckHacksAllowed);
  }
-@@ -576,10 +1332,18 @@ static void PauseScreen_Free(void* screen) {
+@@ -576,10 +1672,18 @@ static void PauseScreen_Free(void* screen) {
  static const struct ScreenVTABLE PauseScreen_VTABLE = {
  	PauseScreen_Init,   Screen_NullUpdate, PauseScreen_Free, 
  	MenuScreen_Render2, Screen_BuildMesh,
@@ -1098,7 +1438,7 @@ index eca96b04f..74a9f4f0b 100644
  };
  void PauseScreen_Show(void) {
  	struct PauseScreen* s = &PauseScreen;
-@@ -1326,13 +2090,24 @@ void ClassicGenScreen_Show(void) {
+@@ -1326,13 +2430,24 @@ void ClassicGenScreen_Show(void) {
  /*########################################################################################################################*
  *----------------------------------------------------SaveLevelScreen------------------------------------------------------*
  *#########################################################################################################################*/
@@ -1123,7 +1463,7 @@ index eca96b04f..74a9f4f0b 100644
  } SaveLevelScreen;
  
  static void SaveLevelScreen_UpdateSave(struct SaveLevelScreen* s) {
-@@ -1387,6 +2162,41 @@ static cc_result DoSaveMap(const cc_string* path, struct GZipState* state) {
+@@ -1387,6 +2502,41 @@ static cc_result DoSaveMap(const cc_string* path, struct GZipState* state) {
  	return 0;
  }
  
@@ -1165,7 +1505,7 @@ index eca96b04f..74a9f4f0b 100644
  static cc_result SaveLevelScreen_SaveMap(const cc_string* path) {
  	struct GZipState* state;
  	cc_result res;
-@@ -1432,13 +2242,21 @@ static void SaveLevelScreen_Save(void* screen, void* widget) {
+@@ -1432,13 +2582,21 @@ static void SaveLevelScreen_Save(void* screen, void* widget) {
  	if ((res = SaveLevelScreen_SaveMap(&path))) return;
  
  	Chat_Add1("&eSaved map to: %s", &path);
@@ -1187,7 +1527,7 @@ index eca96b04f..74a9f4f0b 100644
  		CPE_SendNotifyAction(NOTIFY_ACTION_LEVEL_SAVED, 0);
  	}
  }
-@@ -1513,6 +2331,11 @@ static void SaveLevelScreen_ContextRecreated(void* screen) {
+@@ -1513,6 +2671,11 @@ static void SaveLevelScreen_ContextRecreated(void* screen) {
  #else
  	ButtonWidget_SetConst(&s->file,   "Save file...", &s->titleFont);
  #endif
@@ -1199,7 +1539,7 @@ index eca96b04f..74a9f4f0b 100644
  }
  
  static void SaveLevelScreen_Update(void* screen, float delta) {
-@@ -1524,7 +2347,13 @@ static void SaveLevelScreen_Layout(void* screen) {
+@@ -1524,7 +2687,13 @@ static void SaveLevelScreen_Layout(void* screen) {
  	struct SaveLevelScreen* s = (struct SaveLevelScreen*)screen;
  	Widget_SetLocation(&s->input, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -30);
  	Widget_SetLocation(&s->save,  ANCHOR_CENTRE, ANCHOR_CENTRE, 0,  20);
@@ -1213,7 +1553,7 @@ index eca96b04f..74a9f4f0b 100644
  
  	Widget_SetLocation(&s->file, ANCHOR_CENTRE, ANCHOR_MAX, 0, 70);
  	Menu_LayoutBack(&s->cancel);
-@@ -1547,6 +2376,10 @@ static void SaveLevelScreen_Init(void* screen) {
+@@ -1547,6 +2716,10 @@ static void SaveLevelScreen_Init(void* screen) {
  	Menu_SelectWidget((struct Screen*)s, 3); /* s->input */
  
  	TextWidget_Add(s, &s->desc);
@@ -1224,7 +1564,7 @@ index eca96b04f..74a9f4f0b 100644
  	s->input.onscreenPlaceholder = "Map name";
  	s->input.base.OnTextChanged  = SaveLevelScreen_OnInputTextChanged;
  
-@@ -1582,6 +2415,9 @@ static void TexturePackScreen_EntryClick(void* screen, void* widget) {
+@@ -1582,6 +2755,9 @@ static void TexturePackScreen_EntryClick(void* screen, void* widget) {
  	TexturePack_SetDefault(&file);
  	TexturePack_Url.length = 0;
  	res = TexturePack_ExtractCurrent(true);
@@ -1234,7 +1574,7 @@ index eca96b04f..74a9f4f0b 100644
  
  	CPE_SendNotifyAction(NOTIFY_ACTION_TEXTURE_PACK_CHANGED, NOTIFY_ACTION_VALUE__TEXTURE_CHANGE_FROM_USER);
  
-@@ -1599,10 +2435,24 @@ static void TexturePackScreen_FilterFiles(const cc_string* path, void* obj, int
+@@ -1599,10 +2775,24 @@ static void TexturePackScreen_FilterFiles(const cc_string* path, void* obj, int
  		Directory_Enum(path, obj, TexturePackScreen_FilterFiles);
  	} else if (String_CaselessEnds(path, &zip)) {
  		Utils_UNSAFE_TrimFirstDirectory(&relPath);
@@ -1259,7 +1599,7 @@ index eca96b04f..74a9f4f0b 100644
  static void TexturePackScreen_LoadEntries(struct ListScreen* s) {
  	static const cc_string path = String_FromConst("texpacks");
  	Directory_Enum(&path, &s->entries, TexturePackScreen_FilterFiles);
-@@ -1616,6 +2466,9 @@ static void TexturePackScreen_UploadCallback(const cc_string* path) {
+@@ -1616,6 +2806,9 @@ static void TexturePackScreen_UploadCallback(const cc_string* path) {
  
  	ListScreen_Reload(&ListScreen);
  	TexturePack_SetDefault(&relPath);
@@ -1269,7 +1609,7 @@ index eca96b04f..74a9f4f0b 100644
  #else
  	String_Copy(&TexturePack_Path, path);
  #endif
-@@ -1650,6 +2503,9 @@ void TexturePackScreen_Show(void) {
+@@ -1650,6 +2843,9 @@ void TexturePackScreen_Show(void) {
  	s->EntryClick  = TexturePackScreen_EntryClick;
  	s->DoneClick   = Menu_SwitchPause;
  	s->UpdateEntry = ListScreen_UpdateEntry;
@@ -1279,6 +1619,22 @@ index eca96b04f..74a9f4f0b 100644
  	ListScreen_Show();
  }
  
+diff --git a/src/Protocol.c b/src/Protocol.c
+index a9358f1c3..3261bebea 100644
+--- a/src/Protocol.c
++++ b/src/Protocol.c
+@@ -1005,6 +1005,11 @@ static void CPE_ExtInfo(cc_uint8* data) {
+ 	static const cc_string d3Server = String_FromConst("D3 server");
+ 	cc_string appName = UNSAFE_GetString(data);
+ 	cpe_needD3Fix     = String_CaselessStarts(&appName, &d3Server);
++#ifdef CC_TILE_TOGETHER
++	/* Thunderbird Blocks tile, building together (stage 2, BT23): the page's own server says nothing; the page writes
++	   "You joined ..." itself. A real server's name is still shown. */
++	if (!String_CaselessEqualsConst(&appName, "Thunderbird Blocks"))
++#endif
+ 	Chat_Add1("Server software: %s", &appName);
+ 
+ 	/* Workaround for old MCGalaxy that send ExtEntry sync but ExtInfo async. */
 diff --git a/src/Screens.c b/src/Screens.c
 index 8fa06a53e..bcabdd0b8 100644
 --- a/src/Screens.c
@@ -1336,10 +1692,10 @@ index 26d7a53a2..ab2a6ccc2 100644
 +}
 +#endif
 diff --git a/src/TouchUI.c b/src/TouchUI.c
-index eeb7d0570..3cc982042 100644
+index eeb7d0570..d0170a6ba 100644
 --- a/src/TouchUI.c
 +++ b/src/TouchUI.c
-@@ -404,7 +404,12 @@ void TouchCtrlsScreen_Show(void) {
+@@ -404,15 +404,32 @@ void TouchCtrlsScreen_Show(void) {
  /*########################################################################################################################*
  *-----------------------------------------------------TouchMoreScreen-----------------------------------------------------*
  *#########################################################################################################################*/
@@ -1352,15 +1708,27 @@ index eeb7d0570..3cc982042 100644
  static struct TouchMoreScreen {
  	Screen_Body
  	struct ButtonWidget back;
-@@ -413,6 +418,7 @@ static struct TouchMoreScreen {
+ 	struct ButtonWidget btns[TOUCHMORE_BTNS];
++#ifdef CC_TILE_TOGETHER
++	struct ButtonWidget together;   /* building together (stage 2, BT20): the same wide button as the pause menu's */
++	cc_bool hasTogether;
++#endif
+ } TouchMoreScreen;
  
++#ifdef CC_TILE_TOGETHER
++static struct Widget* touchMore_widgets[TOUCHMORE_BTNS + 2];
++extern int  Tile_TogetherLabel(cc_string* out);
++extern void Tile_TogetherOpen(struct Screen* from);
++static void TouchMore_Together(void* s, void* w) { Tile_TogetherOpen((struct Screen*)&TouchMoreScreen); }
++#else
  static struct Widget* touchMore_widgets[TOUCHMORE_BTNS + 1];
++#endif
  
 +#ifndef CC_TILE_INPUT
  static void TouchMore_Take(void* s, void* w) {
  	Gui_Remove((struct Screen*)&TouchMoreScreen);
  	Game_ScreenshotRequested = true;
-@@ -421,6 +427,7 @@ static void TouchMore_Screen(void* s, void* w) {
+@@ -421,6 +438,7 @@ static void TouchMore_Screen(void* s, void* w) {
  	Gui_Remove((struct Screen*)&TouchMoreScreen);
  	Game_ToggleFullscreen();
  }
@@ -1368,7 +1736,7 @@ index eeb7d0570..3cc982042 100644
  static void TouchMore_Ctrls(void* s, void* w) { TouchCtrlsScreen_Show(); }
  static void TouchMore_Menu(void* s, void* w) {
  	Gui_Remove((struct Screen*)&TouchMoreScreen);
-@@ -436,12 +443,19 @@ static void TouchMore_Chat(void* s, void* w) {
+@@ -436,12 +454,19 @@ static void TouchMore_Chat(void* s, void* w) {
  static void TouchMore_Fog(void* s, void* w) { Game_CycleViewDistance(); }
  
  static const struct SimpleButtonDesc touchMore_btns[TOUCHMORE_BTNS] = {
@@ -1388,12 +1756,52 @@ index eeb7d0570..3cc982042 100644
  };
  
  static void TouchMoreScreen_ContextRecreated(void* screen) {
-@@ -467,8 +481,13 @@ static void TouchMoreScreen_Init(void* screen) {
+@@ -452,6 +477,14 @@ static void TouchMoreScreen_ContextRecreated(void* screen) {
+ 
+ 	Menu_SetButtons(s->btns, &titleFont, touchMore_btns, TOUCHMORE_BTNS);
+ 	ButtonWidget_SetConst(&s->back, "Back to game", &titleFont);
++#ifdef CC_TILE_TOGETHER
++	if (s->hasTogether) {
++		cc_string str; char raw[STRING_SIZE];
++		String_InitArray(str, raw);
++		Tile_TogetherLabel(&str);
++		ButtonWidget_Set(&s->together, &str, &titleFont);
++	}
++#endif
+ 	Font_Free(&titleFont);
+ }
+ 
+@@ -459,6 +492,16 @@ static void TouchMoreScreen_Layout(void* screen) {
+ 	struct TouchMoreScreen* s = (struct TouchMoreScreen*)screen;
+ 	Menu_LayoutButtons(s->btns, touchMore_btns, TOUCHMORE_BTNS);
+ 	Menu_LayoutBack(&s->back);
++#ifdef CC_TILE_TOGETHER
++	/* in a room: Chat and Fog, the wide button, Controls, Main menu */
++	if (s->hasTogether) {
++		Widget_SetLocation(&s->btns[0],  ANCHOR_CENTRE, ANCHOR_CENTRE, -102, -75);
++		Widget_SetLocation(&s->btns[1],  ANCHOR_CENTRE, ANCHOR_CENTRE,  102, -75);
++		Widget_SetLocation(&s->together, ANCHOR_CENTRE, ANCHOR_CENTRE,    0, -25);
++		Widget_SetLocation(&s->btns[2],  ANCHOR_CENTRE, ANCHOR_CENTRE,    0,  25);
++		Widget_SetLocation(&s->btns[3],  ANCHOR_CENTRE, ANCHOR_CENTRE,    0,  75);
++	}
++#endif
+ }
+ 
+ static void TouchMoreScreen_Init(void* screen) {
+@@ -467,8 +510,21 @@ static void TouchMoreScreen_Init(void* screen) {
  	s->numWidgets  = 0;
  	s->maxWidgets  = Array_Elems(touchMore_widgets);
  
 +#ifdef CC_TILE_INPUT
 +	Menu_AddButtons(s,  s->btns,     195, touchMore_btns,     2);
++#ifdef CC_TILE_TOGETHER
++	{
++		cc_string str; char raw[STRING_SIZE];
++		String_InitArray(str, raw);
++		s->hasTogether = Tile_TogetherLabel(&str) > 0;
++		if (s->hasTogether) ButtonWidget_Add(s, &s->together, 400, TouchMore_Together);
++	}
++#endif
 +	Menu_AddButtons(s,  s->btns + 2, 400, touchMore_btns + 2, 2);
 +#else
  	Menu_AddButtons(s,  s->btns,     195, touchMore_btns,     4);
@@ -1402,7 +1810,7 @@ index eeb7d0570..3cc982042 100644
  	ButtonWidget_Add(s, &s->back,    400, TouchMore_Game);
  
  	s->maxVertices = Screen_CalcDefaultMaxVertices(s);
-@@ -735,7 +754,12 @@ static void TouchScreen_Layout(void* screen) {
+@@ -735,7 +791,12 @@ static void TouchScreen_Layout(void* screen) {
  	TouchScreen_LayoutOnscreen(s, ANCHOR_MAX);
  	Widget_SetLocation(&s->more, ANCHOR_CENTRE, ANCHOR_MIN, 0, 10);
  
@@ -1417,10 +1825,10 @@ index eeb7d0570..3cc982042 100644
  	Widget_Layout(&s->thumbstick);
 diff --git a/src/webclient/Tile_Web.c b/src/webclient/Tile_Web.c
 new file mode 100644
-index 000000000..4f2f0bf7b
+index 000000000..d834ebd2a
 --- /dev/null
 +++ b/src/webclient/Tile_Web.c
-@@ -0,0 +1,1054 @@
+@@ -0,0 +1,1133 @@
 +/* Block sandbox tile: the C half of the "worlds as plain bytes" connection point.
 +   The page writes a world file into the in-memory filesystem, then calls this to load it.
 +   Not part of upstream ClassiCube. */
@@ -2473,6 +2881,85 @@ index 000000000..4f2f0bf7b
 +	case 3: return Tile_Rgb(Env.SunCol);  case 4: return Tile_Rgb(Env.ShadowCol); case 5: return Env.EdgeHeight;
 +	default: return Env.EdgeBlock;
 +	}
++}
++#endif
++
++#ifdef CC_TILE_TOGETHER
++/* Thunderbird Blocks tile, building together (stage 2, BT20): the session's controls. The page decides everything (who is
++   building, what each screen says, what each button does: Module.tileTogether in tile-host.js); the game only draws it
++   on its own menus: the wide button under the pause menu's six and in the touch "..." screen, and one screen (Menus.c,
++   TogetherScreen) whose title, lines, Builder row, rows of people and buttons are read from the page. */
++EM_JS(int, tile_js_tog_text, (const char* key, int i, char* buf, int len), {
++	try {
++		var t = Module.tileTogether ? Module.tileTogether.text(UTF8ToString(key), i) : null;
++		if (t === null || t === undefined || String(t).length === 0) return 0;
++		stringToUTF8(String(t), buf, len); return 1;
++	} catch (e) { return 0; }
++});
++EM_JS(int, tile_js_tog_num, (const char* key, int i), {
++	try { return Module.tileTogether ? (Module.tileTogether.num(UTF8ToString(key), i) | 0) : 0; } catch (e) { return 0; }
++});
++EM_JS(void, tile_js_tog_do, (int what, int arg), {
++	try { if (Module.tileTogether) Module.tileTogether.act(what, arg); } catch (e) { console.warn(e); }
++});
++EM_JS(int, tile_js_tog_picture, (int i, void* buf), {
++	try {
++		var u = Module.tileTogether ? Module.tileTogether.picture(i) : null;
++		if (!u || u.length !== 16 * 32 * 4) return 0;
++		HEAPU8.set(u, buf); return 1;
++	} catch (e) { return 0; }
++});
++int  Tile_TogText(const char* key, int i, char* buf, int len) { buf[0] = '\0'; return tile_js_tog_text(key, i, buf, len); }
++int  Tile_TogNum(const char* key, int i) { return tile_js_tog_num(key, i); }
++void Tile_TogDo(int what, int arg)       { tile_js_tog_do(what, arg); }
++int  Tile_TogPicture(int i, void* rgba)  { return tile_js_tog_picture(i, rgba); }
++
++/* a line the page writes into the game's chat of a given kind (ClassiCube's message types: 0 the chat, 1 to 3 the
++   top-right status lines, 100 the announcement in the middle), whether alone or in a session; empty text clears it */
++EMSCRIPTEN_KEEPALIVE void Tile_TogetherMessage(int type, const char* text) {
++	cc_string str; char buffer[STRING_SIZE * 2];
++	String_InitArray(str, buffer);
++	String_AppendUtf8(&str, text, String_Length(text));
++	Chat_AddOf(&str, type);
++}
++/* For the checks: the top-right status line (1 to 3) or the announcement (100) as the game holds it */
++EMSCRIPTEN_KEEPALIVE const char* Tile_TestStatus(int which) {
++	static char buf[STRING_SIZE * 2 + 1];
++	cc_string* src = which == 100 ? &Chat_Announcement : which == 102 ? &Chat_SmallAnnouncement :
++		(which >= 1 && which <= 3 ? &Chat_Status[2 + which - 1] : NULL);   /* Status[0] and [1] are the game's own */
++	int n = src ? String_CopyToRaw(buf, sizeof(buf) - 1, src) : 0;
++	buf[n] = '\0';
++	return buf;
++}
++/* For the checks: open the pause menu or the touch "..." screen (to see the new button) */
++extern void TouchMoreScreen_Show(void);
++EMSCRIPTEN_KEEPALIVE void Tile_TestShowMenu(int touch) { if (touch) TouchMoreScreen_Show(); else Gui_ShowPauseMenu(); }
++/* For the checks: set the open world's "changed" flag as a player's block would (Save and join) */
++EMSCRIPTEN_KEEPALIVE void Tile_TestChanged(int on) { tileChanged = on != 0; }
++/* For the checks: whether the session's screen is open, and close it */
++extern int Tile_TogetherScreenOpen(int close);
++EMSCRIPTEN_KEEPALIVE int Tile_TestTogetherScreen(int close) { return Tile_TogetherScreenOpen(close); }
++/* For the checks: press the session's controls as a click would (what -1: the pause menu's button; 1 a Builder, 2 Remove
++   on a row, 3 a button, 4 Back to game), and read the pause menu's button */
++extern void Tile_TogetherPress(int what, int arg);
++extern int  Tile_TogetherPauseLabel(char* buf, int len);
++EMSCRIPTEN_KEEPALIVE void Tile_TestTogetherPress(int what, int arg) { Tile_TogetherPress(what, arg); }
++EMSCRIPTEN_KEEPALIVE const char* Tile_TestPauseTogether(void) {
++	static char buf[STRING_SIZE + 1];
++	Tile_TogetherPauseLabel(buf, sizeof(buf));
++	return buf;
++}
++/* For the checks: the name another player shows over their head (with its colour codes), and their skin's name */
++EMSCRIPTEN_KEEPALIVE const char* Tile_TestOtherName(int id, int skin) {
++	static char buf[STRING_SIZE + 1];
++	struct Entity* e = (id >= 0 && id <= 255) ? Entities.List[id] : NULL;
++	int n = 0;
++	if (e) {
++		cc_string s = skin ? String_FromRawArray(e->SkinRaw) : String_FromRawArray(e->NameRaw);
++		n = String_CopyToRaw(buf, STRING_SIZE, &s);
++	}
++	buf[n] = '\0';
++	return buf;
 +}
 +#endif
 diff --git a/src/webclient/Window_Web.c b/src/webclient/Window_Web.c

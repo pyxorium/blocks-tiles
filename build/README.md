@@ -11,7 +11,7 @@ Nothing here needs to run on Windows unless the tile is rebuilt.
 1. `git clone https://github.com/ClassiCube/ClassiCube.git` and `git checkout ed047e7f1bb79f7fed197028dc0ebe8b72cd7a64`
 2. `git apply thunderbird-blocks-classicube.patch` (17 files; stages 1 to 5, the Dec 6 round (L1, L2, L4, L5), version 4 (C1, C2),
    round 7's music and sounds, round 7's worlds as records, round 8's packs and new blocks, round 9's gateways, Mandala Blocks'
-   rolled worlds, and building together's switch, version 8, stage 1)
+   rolled worlds, and building together's stages 1 and 2, version 8)
 3. `sudo apt-get install -y emscripten` (after `sudo apt-get update` on a fresh machine)
 4. `make -f misc/makefiles/webtile.mk RELEASE=1` writes `ClassiCube.js` and `ClassiCube.wasm` (Thunderbird Blocks; since
    building together's stage 1 with `CC_TILE_TOGETHER`, for version 8: built without that flag, the game is version 7 byte for
@@ -25,6 +25,18 @@ What the patch changes (every change is marked "Block sandbox tile" or "Thunderb
   -DCC_TILE_BLOCKS -DCC_TILE_PACKS -DCC_TILE_PORTALS -DCC_TILE_TOGETHER`, no `.html`). `misc/makefiles/webtile-roll.mk` (new,
   Mandala Blocks): the eight flags before `CC_TILE_TOGETHER` with `-DCC_TILE_ROLL` (Mandala Blocks gets building together in a
   round of its own, BT14; its game is unchanged by stage 1, byte for byte).
+- Building together, stage 2 (`CC_TILE_TOGETHER`, BT20 to BT23; owner, Dec 9: the mockup approved as drawn): **the session's
+  controls, drawn by the game from what the page says** (`Module.tileTogether`, `page/tile-host.js`). `Menus.c`: in a room,
+  one wide button under the pause menu's six (the six a row higher, where Mandala Blocks has its row; its words from the
+  page: "Build together...", "Join sam...", "Building together..."; outside a room the menu is version 7's), and the
+  **TogetherScreen**: a title, a line, "Your Builder" and the six Builders (pictures from the page, the chosen one framed,
+  names under those in use), up to six rows of people (a small Builder, the name white or grey, Remove), up to three
+  buttons, Back to game; built again in place when the page's version changes, closed when its title is empty.
+  `TouchUI.c`: the same button in the touch "..." screen, between Chat/Fog and Controls. `Protocol.c`: no "Server software"
+  line for the page's own server (a real server's still shows). `Tile_Web.c`: the bridge (`Tile_TogText`, `Tile_TogNum`,
+  `Tile_TogDo`, `Tile_TogPicture`), `Tile_TogetherMessage(type, text)` (a line of one of ClassiCube's message types: the
+  top-right status lines, the announcement), and for the checks `Tile_TestStatus`, `Tile_TestTogetherScreen`,
+  `Tile_TestTogetherPress`, `Tile_TestPauseTogether`, `Tile_TestOtherName`, `Tile_TestChanged`, `Tile_TestShowMenu`.
 - Building together, stage 1 (`CC_TILE_TOGETHER`, BT16; every change marked "building together"): **switching the running
   game between playing alone and a session.** ClassiCube picks single-player or multiplayer once, as it starts (`Server.c`,
   `OnInit`). `Server.c`: `Tile_ServerToMulti(address, port)` (single-player's physics freed, the multiplayer handlers, the game
@@ -181,7 +193,12 @@ text with each "export " taken off, as a plain script (a tile's frame may refuse
 
 Thunderbird Blocks:
 
-`python3 make_tile.py OUT_DIR --cc CLASSICUBE_DIR --pack STORYBOOK_PACK_DIR --winter WINTER_PACK_DIR --world soria-moria.cw --page page --music MUSIC_DIR --sounds SOUNDS_DIR --card card/card.png --icon card/icon.png`
+`python3 make_tile.py OUT_DIR --cc CLASSICUBE_DIR --pack STORYBOOK_PACK_DIR --winter WINTER_PACK_DIR --world soria-moria.cw --page page --music MUSIC_DIR --sounds SOUNDS_DIR --card card/card.png --icon card/icon.png --builders BUILDERS_DIR`
+
+(Version 8, building together's stage 2: `--builders` takes `make_pack.py BUILDERS_DIR --builders`' six PNGs, shipped
+together as `static/builders.bin` in the sounds file's shape. Rebuilt Dec 9 from version 7's own packs, world, music and
+sounds: every file the same as `tiles/thunderbird/` except the game, `tile-host.js`, `index.html` (the touch fix), the
+new `static/builders.bin` and the manifest (one more file); the card and icon SVGs are copied from `tiles/thunderbird/`.)
 
 (Since round 8 the packs ship as `static/packs/storybook.zip.bin` and `static/packs/winter.zip.bin`, from `make_pack.py OUT storybook`
 and `make_pack.py OUT winter`; `static/default.zip.bin` is gone.)
@@ -253,8 +270,26 @@ the Foundry's `scripts/set-tile-screenshot.mjs`.
   treat them as passive. **`build/page/index.html` has the fix but the published Thunderbird Blocks (`tiles/thunderbird/`,
   version 7) doesn't yet:** a rebuild from these sources gives version 7 byte for byte except `index.html`, until
   Thunderbird Blocks is republished with it (version 8).
-- **Building together (version 8, stage 1):** `check_together.py TILE OUT [--overlay DIR] [--delays 0,50,100,200]
-  [--worlds WORLDS_DIR] [--break NAME]`: copies of the tile in the test room (below), one full run per delay: two copies
+- **Building together (version 8, stages 1 and 2):** `check_together.py TILE OUT [--overlay DIR] [--delays 0,50,100,200]
+  [--worlds WORLDS_DIR] [--parts 1,2,cap] [--cap-delays 0,100] [--break NAME]`: copies of the tile in the test room (below).
+  **Stage 2's part (`2`, three copies, needs `--worlds`):** the pause menu's button ("Build together...", then "Join Sam...",
+  "Building together..."; none outside a room); the Build together screen (the six Builders' pictures, each different; a click
+  picks one; Start); builder-picked to the host; no "Server software" line, "You started building together in one-door"; the
+  others' top-right lines ("Sam is building in one-door", "Esc > Join Sam") and a yellow line once; the Join screen (Save and
+  join / Join without saving / Cancel when your own world changed; the next free Builder picked, the others' names under
+  theirs); Save and join through the host's save-quietly; "You joined Sam in one-door"; **arriving at least about four
+  blocks from Sam, facing him, a third not where the second stands (BT19)**; names over heads white (signed in) and grey
+  (typed), each player's Builder (`tbuilder-N`, the skins answered from the tile's own files), chat lines with coloured names;
+  "Ada joined"; the session screen (Remove only for the owner); Change Builder seen by the others; Remove (the removed player
+  told, the others told, can't join again, a tampered copy's blocks and joins ignored by every copy); the gateway trip (a
+  non-owner meets the closed door, nothing sent; the owner's gateway-entered with session: true; everyone's warning in the
+  middle and a yellow line; the trip about 5 s later; each copy fetching the world from its own host; everyone one step out
+  of the matching gateway; building on there); Leave session (alone in the session's world as it stood; "Robin left"); a
+  host's world-load ignored in a session. **The cap (`cap`, seven copies):** six join, the seventh sees "This session is full
+  (6 building)" with Join greyed, a join sent anyway is ignored by every copy, movement every 400 ms with six (about 2.5 a
+  second each), nothing refused. Stage 2's breakages, each caught: no-apart, no-colour, no-remove, no-trip-wait,
+  no-closed-door, no-skin, no-status, no-cap, no-step.
+  **Stage 1's part (`1`), one full run per delay:** two copies
   load and play alone; Sam starts a session (the game switched to the page's server, the same world, the world's colours and
   edge kept); Robin joins and gets the world in pieces from one copy (the torch and one pane in his inventory: the block
   definitions came from the server); blocks both ways, breaking, the same block changed by both at once (both games and both
@@ -268,13 +303,18 @@ the Foundry's `scripts/set-tile-screenshot.mjs`.
   breakages, each caught: the newcomer's events, the order, the block definitions, every offer sending, the pieces' pace,
   movement's pace, our blocks, the test room's delay knob). The version 7 checks (`check_blocks.py`, `check_round8.py`,
   `check_round9.py`) pass on the new game: playing alone is unchanged.
-- `serve_room.py TILE_DIR [OVERLAY_DIR] [--port 8095]` with `page/test-room.html`: **the test room**, standing in for a Raku
+- `serve_room.py TILE_DIR [OVERLAY_DIR] [--port 8095] [--worlds WORLDS_DIR]` with `page/test-room.html`: **the test room**, standing in for a Raku
   room (never in a tile folder). It serves the tile and the room page on one origin (the room's buttons press the tile's
   stage 1 hook, `window.__blocksTogether`), relays the rooms' `live` envelope in one order with the L6 limits (16 KB, 10 a
   second per copy with bursts of 30, the room's 60 a second and 128 KB a second; refusals told to the sender), answers each
   copy's hello with a welcome naming the player (Sam, Robin, Ada, ...), and has a delay knob (`?delay=100`: copy 1 plays the
-  room's host, the others are a hop away each way). `?copies=2` to start with; "Add a copy" for a late arrival; "Leave the
-  room" for someone leaving. Try it: directly in `C:\thunderbird-cafe\thunderbird-blocks`, `py build\serve_room.py
+  room's host, the others are a hop away each way). `?copies=2` to start with (up to 8); "Add a copy" for a late arrival;
+  "Leave the room" for someone leaving. Stage 2: the welcome says `host: 'raku'`, `signedIn` (false for the copies in
+  `?typed=`, by number from 1; Ada, the third, by default) and the Builder each copy picked last; it answers
+  `save-quietly` (`window.roomSaveOk`), the owner's `gateway-entered` in a session (`session-trip` to `window.roomTrip`) and
+  `world-fetch` (`window.roomWorlds`: an address to a file in `--worlds`, served at `/room-worlds/`); `roomBlocks` logs what
+  the copies sent up. The game's own buttons (the pause menu, Esc) start, join and leave now; the room's buttons still
+  press the stage 1 hook. Try it: directly in `C:\thunderbird-cafe\thunderbird-blocks`, `py build\serve_room.py
   tiles\thunderbird tile-test-together`, then http://127.0.0.1:8095/test-room.html?copies=2 (`tile-test-together\` holds the
   four changed files, not committed).
 - `page/test-host.html?tile=http://…/#worlds`: a host to try by hand (`#raku` sends a welcome saying `host: 'raku'`;

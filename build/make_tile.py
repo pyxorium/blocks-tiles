@@ -2,6 +2,7 @@
 
 Usage: python3 make_tile.py OUT_DIR --cc CLASSICUBE_DIR --pack PACK_DIR [--winter WINTER_PACK_DIR] --world SORIA_MORIA.cw
                             --page PAGE_DIR [--music MUSIC_DIR] [--sounds SOUNDS_DIR] [--card CARD.png] [--icon ICON.png]
+                            [--builders BUILDERS_DIR]
   Mandala Blocks (stage 3): add --tile mandala --game ClassiCube-roll --mandala-pack MANDALA_PACK_DIR
                             --generator ../mandala/mandala.js, with --page page-mandala and no --world
   CLASSICUBE_DIR  the patched ClassiCube checkout after `make -f misc/makefiles/webtile.mk RELEASE=1`
@@ -12,6 +13,9 @@ Usage: python3 make_tile.py OUT_DIR --cc CLASSICUBE_DIR --pack PACK_DIR [--winte
                   static/music/<id>.ogg.bin: an Ogg file starts "OggS", which a PDS would sniff)
   SOUNDS_DIR      make_sounds.py's output: the 59 step_/dig_ WAV files, shipped together as static/sounds.bin:
                   the label, a 4-byte length, a JSON index { name: [offset, length] }, then the files
+  BUILDERS_DIR    make_pack.py --builders' output: builder-1.png to builder-6.png (building together, stage 2),
+                  shipped together as static/builders.bin, in the sounds file's shape (a PNG in a tile fails
+                  appmosphe.re's Publish, and a PDS would sniff it)
   --tile          thunderbird (the default) or mandala: the manifest's name and words, and the art licence's
   --game          the game's file names in CLASSICUBE_DIR (default ClassiCube: ClassiCube.js, ClassiCube.wasm;
                   Mandala Blocks: ClassiCube-roll, from misc/makefiles/webtile-roll.mk); shipped as ClassiCube.js
@@ -33,7 +37,7 @@ ap.add_argument('--winter'); ap.add_argument('--world'); ap.add_argument('--page
 ap.add_argument('--tile', default='thunderbird', choices=['thunderbird', 'mandala'])
 ap.add_argument('--game', default='ClassiCube'); ap.add_argument('--mandala-pack'); ap.add_argument('--generator')
 ap.add_argument('--card'); ap.add_argument('--icon')
-ap.add_argument('--music'); ap.add_argument('--sounds')
+ap.add_argument('--music'); ap.add_argument('--sounds'); ap.add_argument('--builders')
 a = ap.parse_args()
 MANDALA = a.tile == 'mandala'
 if not MANDALA and not a.world: ap.error('--world is needed for Thunderbird Blocks')
@@ -82,6 +86,17 @@ if a.sounds:
     head = json.dumps(index, separators=(',', ':'), sort_keys=True).encode()
     with open(os.path.join(OUT, 'static', 'sounds.bin'), 'wb') as f:
         f.write(LABEL + struct.pack('<I', len(head)) + head + b''.join(blobs))
+def bundle(folder, names, rel):
+    import struct
+    index, blobs, at = {}, [], 0
+    for n in names:
+        with open(os.path.join(folder, n), 'rb') as f: b = f.read()
+        index[os.path.splitext(n)[0]] = [at, len(b)]; blobs.append(b); at += len(b)
+    head = json.dumps(index, separators=(',', ':'), sort_keys=True).encode()
+    with open(os.path.join(OUT, rel), 'wb') as f:
+        f.write(LABEL + struct.pack('<I', len(head)) + head + b''.join(blobs))
+if a.builders:
+    bundle(a.builders, ['builder-%d.png' % i for i in range(1, 7)], 'static/builders.bin')
 copy(os.path.join(a.cc, 'license.txt'), 'LICENSE-ClassiCube.txt')
 with open(os.path.join(OUT, 'ART-LICENSE.txt'), 'w') as f:
   if MANDALA:

@@ -515,5 +515,31 @@ def build():
     print('wrote', zpath, os.path.getsize(zpath), 'bytes (%s)' % THEME_NAME)
 
 
+# ---------- the Builders (building together, stage 2, BT12 and BT21) ----------
+# Six Builders for a session, drawn as char.png is (the classic 64 x 32 layout), each with its own hat, cuff, jacket and
+# boots. The first is the Storybook Builder exactly (char.png); the second wears Winter's red hat. They ship in the tile
+# (make_tile.py --builders, static/builders.bin) and the page answers the game's skin requests with them: nothing from
+# the network. Usage: python3 make_pack.py OUT_DIR --builders  (writes builder-1.png to builder-6.png; no pack)
+BUILDERS = [
+    {},                                                                     # 1 the Builder (Storybook's char.png)
+    {'hat': '#b8323a', 'hat_band': '#f1ede4', 'jacket': '#2c4a7a', 'jacket_shade': '#223b62', 'boots': '#2d2a28'},
+    {'hat': '#e0b030', 'hat_band': '#b58a1c', 'jacket': '#7a3f78', 'jacket_shade': '#62305f', 'boots': '#6b4a2e'},
+    {'hat': '#4f8a3a', 'hat_band': '#3a6a2a', 'jacket': '#b5532e', 'jacket_shade': '#924225', 'boots': '#3d2a1e'},
+    {'hat': '#3f6fb5', 'hat_band': '#e8e4d8', 'jacket': '#c79a2a', 'jacket_shade': '#a37e22', 'boots': '#4a3020'},
+    {'hat': '#d9668f', 'hat_band': '#b24c72', 'jacket': '#5f6b78', 'jacket_shade': '#4b5560', 'boots': '#2f2a28'},
+]
+
+def builders():
+    global TH
+    base = TH
+    for i, ov in enumerate(BUILDERS):
+        TH = dict(THEMES['storybook'], **ov)
+        char()
+        os.replace(os.path.join(OUT, 'char.png'), os.path.join(OUT, 'builder-%d.png' % (i + 1)))
+        print('wrote', os.path.join(OUT, 'builder-%d.png' % (i + 1)))
+    TH = base
+
+
 if __name__ == '__main__':
-    build()
+    if '--builders' in sys.argv: builders()
+    else: build()
