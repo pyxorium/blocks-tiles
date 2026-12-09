@@ -16,7 +16,7 @@ A second tile, **Mandala Blocks** (a working name), is being built here (not pub
 | --- | --- |
 | `tiles/thunderbird/` | Thunderbird Blocks exactly as published: the page, the game (`ClassiCube.js`, `static/ClassiCube.wasm.bin`), the packs, the Soria Moria world, the music and sounds, `manifest.json`. Only a folder in `tiles/` is published (each holds only its tile's files). |
 | `build/` | Everything the tiles are made from: our patch to ClassiCube, the Python scripts that draw the packs, build the world and make the music and sounds, the page's source, the card pictures, and the checks. **`build/README.md` is the full guide.** |
-| `lexicons/` | `cafe.thunderbird.blocks.world`, published from thunderbird.cafe. |
+| `lexicons/` | `cafe.thunderbird.blocks.world`, published from thunderbird.cafe (since Mandala Blocks stage 4 with an optional `recipe`: where a rolled world came from). |
 | `scripts/`, `test/` | The lexicon publish script and its tests. |
 | `tiles/mandala/` | Mandala Blocks as built at stage 3 (not published yet): the page with its generator, the game built with `CC_TILE_ROLL`, the Mandala, Storybook and Winter packs, the music and sounds, `manifest.json`. |
 | `mandala/` | Mandala Blocks' world generator (the page ships it as `mandala-gen.js`): `mandala/README.md`. |

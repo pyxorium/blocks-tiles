@@ -22,7 +22,7 @@ test('the lexicon: W8 (claude/classicube-round7-notes.md)', () => {
   assert.equal(m.key, 'tid');
   assert.deepEqual(m.record.required, ['title', 'world', 'size', 'contentRights', 'createdAt']);
   const p = m.record.properties;
-  assert.deepEqual(Object.keys(p).sort(), ['basedOn', 'contentRights', 'createdAt', 'gateways', 'lastGateway', 'pack', 'poster', 'size', 'tile', 'title', 'updatedAt', 'world']);
+  assert.deepEqual(Object.keys(p).sort(), ['basedOn', 'contentRights', 'createdAt', 'gateways', 'lastGateway', 'pack', 'poster', 'recipe', 'size', 'tile', 'title', 'updatedAt', 'world']);
   assert.deepEqual([p.title.minLength, p.title.maxGraphemes], [1, 100], 'a title of up to 100 characters');
   // the .cw file as it is, up to 5 MB; application/gzip is what Bluesky's PDS stores it as (it sniffs uploads)
   assert.equal(p.world.type, 'blob');
@@ -61,7 +61,7 @@ test("the world's pack (round 8, claude/classicube-round8-notes.md, Open: DECIDE
   assert.deepEqual(b.required, ['name']);
   assert.deepEqual(Object.keys(b.properties), ['name']);
   assert.equal(b.properties.name.type, 'string');
-  assert.deepEqual(b.properties.name.knownValues, ['storybook', 'winter'], "the tile's names (pack-chosen, world-saved)");
+  assert.deepEqual(b.properties.name.knownValues, ['storybook', 'winter', 'mandala'], "the tiles' names (pack-chosen, world-saved); mandala: Mandala Blocks' pack (claude/mandala-blocks-notes.md, S4-2)");
   assert.equal(b.properties.name.enum, undefined, 'knownValues, not a closed list');
 });
 
@@ -87,6 +87,31 @@ test("the world's gateways (round 9, claude/classicube-round9-notes.md, G2): opt
     const c = box.properties[k];
     assert.deepEqual([c.type, c.minLength, c.maxLength, c.items.type, c.items.minimum, c.items.maximum], ['array', 3, 3, 'integer', 0, 32767], k);
   }
+});
+
+test("the world's recipe (Mandala Blocks stage 4, claude/mandala-blocks-notes.md, S4-1): optional, generic, the generator's own choices", () => {
+  const l = readLexicons()[0];
+  const rec = l.defs.main.record;
+  assert.ok(!rec.required.includes('recipe'), 'optional: every world saved so far stays valid');
+  assert.deepEqual([rec.properties.recipe.type, rec.properties.recipe.ref], ['ref', '#recipe']);
+  const r = l.defs.recipe;
+  assert.equal(r.type, 'object');
+  assert.deepEqual(r.required, ['generator', 'version'], 'a recipe always names its generator and version');
+  assert.deepEqual(Object.keys(r.properties), ['generator', 'version', 'seed', 'choices']);
+  const g = r.properties.generator;
+  assert.deepEqual([g.type, g.minLength, g.maxLength], ['string', 1, 64]);
+  assert.deepEqual(g.knownValues, ['mandala'], 'knownValues: other generators may come');
+  assert.equal(g.enum, undefined, 'knownValues, not a closed list');
+  const v = r.properties.version;
+  assert.deepEqual([v.type, v.minimum], ['integer', 1], "the generator's version");
+  const seed = r.properties.seed;
+  assert.deepEqual([seed.type, seed.minimum, seed.maximum], ['integer', 0, 2147483647], "the tile's seeds: 0 to 2147483647");
+  assert.equal(r.properties.choices.type, 'unknown', 'each generator names its own keys');
+  // the starting world's recipe (MB8) fits: every key is a property, every required key present, numbers in range
+  const start = { generator: 'mandala', version: 1, seed: 4422, choices: { family: 'rivers', points: 8, palette: 'desert' } };
+  for (const k of Object.keys(start)) assert.ok(r.properties[k], k);
+  for (const k of r.required) assert.ok(k in start, k);
+  assert.ok(start.seed >= seed.minimum && start.seed <= seed.maximum);
 });
 
 test('a lexicon outside the blocks family is refused', () => {

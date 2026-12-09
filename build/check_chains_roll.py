@@ -56,8 +56,10 @@ with sync_playwright() as p:
         meta = pg.evaluate('savedMeta')
         got = [m.get('recipe') for m in meta.values()]
         ok(f'{tag}: world-saved reaches the host with the recipe', got and got[-1] == want and want['choices']['palette'] == 'jade', json.dumps(got[-1] if got else None))
-        # (the loader's own policy names 'webrtc', a directive this Chromium doesn't know yet: not the tile's)
-        errs = [l for l in logs if l.startswith('error') and 'favicon' not in l and "directive 'webrtc'" not in l]
+        # (the loaders' own policies name 'webrtc' (A) and 'form-src' (B, the loading server's index.js), directives this
+        # Chromium doesn't know: their messages, not the tile's; check_chains.py leaves out the same words)
+        NOT_OURS = ("directive 'webrtc'", "directive 'form-src'")
+        errs = [l for l in logs if l.startswith('error') and 'favicon' not in l and not any(s in l for s in NOT_OURS)]
         ok(f'{tag}: no errors in the tile', not errs, '; '.join(errs)[:300])
         ctx.close()
     b.close()

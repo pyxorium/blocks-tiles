@@ -77,6 +77,11 @@
             "maximum": 100000,
             "description": "The highest gateway number given in this world so far (gate-N), so a removed gateway's name is never given to another: its signposts then say the way is blocked."
           },
+          "recipe": {
+            "type": "ref",
+            "ref": "#recipe",
+            "description": "For a world a tile rolled from a recipe (a generator, its version, a seed and choices): where the world came from, kept when it is built on, saved again or copied. Left out for worlds that weren't rolled. The file is always the exact world; the recipe only says how it started."
+          },
           "createdAt": {
             "type": "string",
             "format": "datetime",
@@ -132,8 +137,44 @@
           "description": "The pack's name in lower case. A name the tile doesn't have is ignored.",
           "knownValues": [
             "storybook",
-            "winter"
+            "winter",
+            "mandala"
           ]
+        }
+      }
+    },
+    "recipe": {
+      "type": "object",
+      "description": "How a world was rolled: the generator that made it, the generator's version, the seed and the choices. The same recipe gives the same world in the same generator version; a newer version may give a different world from the same seed and choices.",
+      "required": [
+        "generator",
+        "version"
+      ],
+      "properties": {
+        "generator": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "The generator's name in lower case, as the tile names it.",
+          "knownValues": [
+            "mandala"
+          ]
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000,
+          "description": "The generator's version (not this lexicon's): which way of rolling made the world."
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "description": "The seed the world was rolled from. Left out by a generator that has none."
+        },
+        "choices": {
+          "type": "unknown",
+          "description": "The choices the world was rolled with, as an object: each generator names its own keys (mandala: family, points, palette). Values are short strings or whole numbers; hosts keep it small (Raku: at most 16 keys, keys up to 32 characters, strings up to 64)."
         }
       }
     },
