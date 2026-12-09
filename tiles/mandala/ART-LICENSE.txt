@@ -1,4 +1,4 @@
-Mandala Blocks (a working name): the Mandala, Storybook and Winter texture packs, the worlds the
+Mandala Blocks: the Mandala, Storybook and Winter texture packs, the worlds the
 generator rolls, the music (six pieces, folk and ambient) and the footsteps and block sounds,
 by Thunderbird Cafe, all generated from code for this tile (no samples).
 Dedicated to the public domain under CC0 1.0:

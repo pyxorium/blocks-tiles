@@ -8,7 +8,7 @@ Block-building web tiles built on [ClassiCube](https://github.com/ClassiCube/Cla
 - Plays on [Raku](https://raku.lexicographer.space/), [mu.social](https://mu.social/) and [appmosphe.re](https://appmosphe.re/)
 - Written up on [thunderbird.cafe](https://thunderbird.cafe/)
 
-A second tile, **Mandala Blocks** (a working name), is being built here (not published yet). Its worlds are rolled from a recipe and are symmetric around a centre, seen from above before you walk in. Both tiles build from the same patch: Mandala Blocks with one more build flag, `CC_TILE_ROLL`.
+A second tile, **Mandala Blocks**, is built here too (being published, Dec 2026). Its worlds are rolled from a recipe and are symmetric around a centre, seen from above before you walk in. Both tiles build from the same patch: Mandala Blocks with one more build flag, `CC_TILE_ROLL`.
 
 ## What's here
 

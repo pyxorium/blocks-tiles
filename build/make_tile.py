@@ -85,7 +85,7 @@ if a.sounds:
 copy(os.path.join(a.cc, 'license.txt'), 'LICENSE-ClassiCube.txt')
 with open(os.path.join(OUT, 'ART-LICENSE.txt'), 'w') as f:
   if MANDALA:
-    f.write('Mandala Blocks (a working name): the Mandala, Storybook and Winter texture packs, the worlds the\n'
+    f.write('Mandala Blocks: the Mandala, Storybook and Winter texture packs, the worlds the\n'
             'generator rolls, the music (six pieces, folk and ambient) and the footsteps and block sounds,\n'
             'by Thunderbird Cafe, all generated from code for this tile (no samples).\n'
             'Dedicated to the public domain under CC0 1.0:\n'
@@ -136,9 +136,9 @@ for root, _, names in os.walk(OUT):
 manifest = {
     'name': 'Mandala Blocks',
     'short_name': 'Mandala Blocks',
-    'description': ('Worlds rolled from a recipe, symmetric around a centre: seen from above, then walked into and '
-                    'built on. Built on ClassiCube by UnknownShadow200 (BSD licence; ClassiCube doesn\'t endorse '
-                    'this tile). Art, worlds, music and sounds CC0.'),
+    # stage 5 (owner, Dec 9): the engine named as the engine, not as the game
+    'description': ('A calm block game made with the open-source ClassiCube engine. Worlds are rolled from a recipe, '
+                    'symmetric around a centre, and seen from above before you walk in. Save your worlds through Raku.'),
     'categories': ['games'],
     'sizing': {'width': 960, 'height': 540, 'minWidth': 480, 'minHeight': 270},
     'icons': icons,

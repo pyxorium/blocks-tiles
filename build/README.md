@@ -50,8 +50,8 @@ What the patch changes (every change is marked "Block sandbox tile" or "Thunderb
   these screens and the pause menu open with nothing highlighted. The slow turn stops
   while held and eases back in 4 s after; a new roll keeps the angle and zoom. Every pointer is tracked by its id: the view
   turns only with exactly one down, and when one of two lifts the other carries on from where it is (the dice tiles' pinch
-  fix). The page captures the mouse on a press, so a drag let go outside the box still ends. The About screen's placeholder
-  title and lines; `Tile_SaveWorldTo(path)`. `Game.c`: `Tile_RollInit()`. Screens are swapped with the new one opened before
+  fix). The page captures the mouse on a press, so a drag let go outside the box still ends. The About screen's title and
+  lines (stage 3's words, final at stage 5); `Tile_SaveWorldTo(path)`. `Game.c`: `Tile_RollInit()`. Screens are swapped with the new one opened before
   the old one closes, so the mouse is never left without a screen holding it (found at stage 3: otherwise the game could
   ask for pointer lock in between and the next clicks go astray).
 - `src/webclient/interop_web.js`: downloads, connections and saved worlds go through the page; the page can hand
@@ -114,7 +114,7 @@ What the patch changes (every change is marked "Block sandbox tile" or "Thunderb
   `terrain.png`). Round 8's own textures sit after ClassiCube's blocks: slot 96 the light block (Storybook a torch,
   Winter a lantern), 97 the portal pane's face, 98 its edge. `--no-round8` leaves those three out: Storybook then gives
   version 5's `default.zip` byte for byte (the zip keeps the published files' dates; other packs use one fixed date).
-- **The Mandala pack** (Mandala Blocks, stage 2; working name; chosen after look round 1, Dec 8): `MANDALA_SET` (one small
+- **The Mandala pack** (Mandala Blocks, stage 2; chosen after look round 1, Dec 8): `MANDALA_SET` (one small
   shared set of colours, so any block sits well beside any other) and `MANDALA_CHANGES` (Storybook with changes, as Winter):
   quiet painted ground, calm and low in contrast; the built blocks as cut paving and tilework (stone brick in slabs, sandstone's
   top in slabs and its side in soft bands, ceramic a jade diamond lattice, pillar fluted); water calm blue-teal with ripples
@@ -148,12 +148,17 @@ All of these give the same bytes every time.
 Each tile's folder is in `..\tiles\` and holds only that tile's files (appmosphe.re's Publish uploads the whole folder):
 `..\tiles\thunderbird\` (Thunderbird Blocks, published) and `..\tiles\mandala\` (Mandala Blocks, not published yet).
 
-Mandala Blocks (stage 3):
+Mandala Blocks (since stage 3; the card and icon since stage 5):
 
-`python3 make_tile.py ../tiles/mandala --tile mandala --cc CLASSICUBE_DIR --game ClassiCube-roll --mandala-pack MANDALA_PACK_DIR --pack STORYBOOK_PACK_DIR --winter WINTER_PACK_DIR --generator ../mandala/mandala.js --page page-mandala --music MUSIC_DIR --sounds SOUNDS_DIR`
+`python3 make_tile.py ../tiles/mandala --tile mandala --cc CLASSICUBE_DIR --game ClassiCube-roll --mandala-pack MANDALA_PACK_DIR --pack STORYBOOK_PACK_DIR --winter WINTER_PACK_DIR --generator ../mandala/mandala.js --page page-mandala --music MUSIC_DIR --sounds SOUNDS_DIR --card card-mandala/card.png --icon card-mandala/icon.png`
 
 (`make_pack.py OUT mandala` makes the Mandala pack. No world file: the page rolls the starting mandala, Rivers, 8 points,
-Desert stone, seed 4422, as the tile opens. No card or icon yet: stage 5.) `page-mandala\` is a copy of `page\` with the
+Desert stone, seed 4422, as the tile opens. `card-mandala\`: the card (1280 x 720, wrapped in `screenshot.svg`), the icon
+(256 x 256, `icon.svg`) and `screenshot.png` (1200 x 630, the PNG card set after publishing with the Foundry's
+`scripts/set-tile-screenshot.mjs`). All three are views of 4422 from above, taken in a sandbox-only build of the game with
+its screens hidden and the view set (stage 5, chosen Dec 9: the card tilted 50 degrees like the start, the ring raised to
+the middle; the icon the centre straight down); they are pictures, so a rebuild keeps these files rather than retaking
+them. The JPEG inside each SVG comes from Pillow, so a rebuild elsewhere may give other bytes for the same picture.) `page-mandala\` is a copy of `page\` with the
 changes marked "Mandala Blocks" in `tile-host.js` (its section 6, rolled worlds; a change to the shared parts goes into both
 copies) and `index.html` loading `mandala-gen.js` first: `make_tile.py` makes that from `..\mandala\mandala.js`, the same
 text with each "export " taken off, as a plain script (a tile's frame may refuse a module's request).

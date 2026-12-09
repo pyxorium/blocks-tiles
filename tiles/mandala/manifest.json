@@ -1,7 +1,7 @@
 {
   "name": "Mandala Blocks",
   "short_name": "Mandala Blocks",
-  "description": "Worlds rolled from a recipe, symmetric around a centre: seen from above, then walked into and built on. Built on ClassiCube by UnknownShadow200 (BSD licence; ClassiCube doesn't endorse this tile). Art, worlds, music and sounds CC0.",
+  "description": "A calm block game made with the open-source ClassiCube engine. Worlds are rolled from a recipe, symmetric around a centre, and seen from above before you walk in. Save your worlds through Raku.",
   "categories": [
     "games"
   ],
@@ -11,8 +11,20 @@
     "minWidth": 480,
     "minHeight": 270
   },
-  "icons": [],
-  "screenshots": [],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "256x256",
+      "type": "image/svg+xml"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshot.svg",
+      "sizes": "1280x720",
+      "type": "image/svg+xml"
+    }
+  ],
   "resources": {
     "/": {
       "content-type": "text/html",
@@ -27,8 +39,14 @@
     "/LICENSE-ClassiCube.txt": {
       "content-type": "text/plain"
     },
+    "/icon.svg": {
+      "content-type": "image/svg+xml"
+    },
     "/mandala-gen.js": {
       "content-type": "text/javascript"
+    },
+    "/screenshot.svg": {
+      "content-type": "image/svg+xml"
     },
     "/static/ClassiCube.wasm.bin": {
       "content-type": "application/octet-stream"

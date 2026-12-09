@@ -1,6 +1,6 @@
 # Mandala Blocks: the world generator (stage 1)
 
-Mandala Blocks is a second blocks tile, still being built ("Mandala Blocks" is a working name). Its worlds are rolled from a recipe and are symmetric around a centre. This folder holds the generator. Since stage 3 the tile's page ships it (as `mandala-gen.js`, made by `build/make_tile.py`), rolls the starting world with it and rolls every world on the "New world" screen.
+Mandala Blocks is a second blocks tile. Its worlds are rolled from a recipe and are symmetric around a centre. This folder holds the generator. Since stage 3 the tile's page ships it (as `mandala-gen.js`, made by `build/make_tile.py`), rolls the starting world with it and rolls every world on the "New world" screen.
 
 A recipe is a family, a number of points, a palette and a seed:
 

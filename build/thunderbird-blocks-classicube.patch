@@ -811,7 +811,7 @@ index eca96b04f..3c82ecf95 100644
 +*#########################################################################################################################*/
 +/* Thunderbird Blocks tile: credits and licences, opened from the pause menu. Not part of upstream ClassiCube. */
 +#ifdef CC_TILE_ROLL
-+/* Mandala Blocks tile (stage 3, a placeholder: stage 5 settles the name and the final words) */
++/* Mandala Blocks tile (stage 3's words, made final at stage 5, Dec 9) */
 +#define ABOUT_TITLE "Mandala Blocks"
 +static const char* const about_lines[] = {
 +	"Built on ClassiCube by UnknownShadow200",

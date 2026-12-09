@@ -1,4 +1,4 @@
-// Mandala Blocks (a working name; stage 3): the page side of ClassiCube's connection points. A copy of Thunderbird
+// Mandala Blocks (since stage 3): the page side of ClassiCube's connection points. A copy of Thunderbird
 // Blocks' page (build/page/tile-host.js) with the changes marked "Mandala Blocks": the starting world is rolled here
 // (mandala-gen.js, the generator), the game is built with CC_TILE_ROLL (the view from above and the "New world"
 // screen, whose words and worlds come from Module.tileRoll below), the Mandala pack comes first, and world-saved
