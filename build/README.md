@@ -35,7 +35,14 @@ What the patch changes (every change is marked "Block sandbox tile" or "Thunderb
   "Walk in" and "New world..." low down; Escape does nothing) and the **"New world" screen** (one cycling button per choice:
   a click or Right is next, a right click or Left is back; the Seed line, which becomes a typed box in place: Enter rolls the
   number, Escape leaves it; Roll and Walk in; Back, also Escape; a lighter shade than the other menus, so each roll shows);
-  **"New world..."** under the pause menu's six (they move a row up; in one column, seven); the About screen's placeholder
+  **"New world..."** and **"View from above..."** side by side under the pause menu's six (the six move a row up); "View from
+  above" shows the world the player is in, as it is, turning from above, and "Walk in" or Escape puts them back exactly where
+  they stood (only the camera changes). **Grabbing the view** (round 2) on all three screens: a drag on empty space (mouse or
+  one finger) turns it and tilts it (25 to 80 degrees), two fingers pinch to zoom, the wheel zooms (no nearer than a quarter
+  of the whole-world distance), the right stick turns and tilts, the triggers zoom (LT out, RT in); the slow turn stops
+  while held and eases back in 4 s after; a new roll keeps the angle and zoom. Every pointer is tracked by its id: the view
+  turns only with exactly one down, and when one of two lifts the other carries on from where it is (the dice tiles' pinch
+  fix). The page captures the mouse on a press, so a drag let go outside the box still ends. The About screen's placeholder
   title and lines; `Tile_SaveWorldTo(path)`. `Game.c`: `Tile_RollInit()`. Screens are swapped with the new one opened before
   the old one closes, so the mouse is never left without a screen holding it (found at stage 3: otherwise the game could
   ask for pointer lock in between and the next clicks go astray).
@@ -197,7 +204,9 @@ the Foundry's `scripts/set-tile-screenshot.mjs`.
   Robin's limits; the page's generator gives every recorded version 1 world byte for byte; the start; Walk in to spot B; the
   pause menu's "New world..."; the choices by click, right click and the arrow keys; Points; Roll; the typed seed; Back to the
   world as it was, and from the start to the start; world-saved's recipe, also after building; a host's world closing the
-  screens and having no recipe; a host's world in the welcome with no start; the roll times). `check_chains_roll.py OUT [a|b]`
+  screens and having no recipe; a host's world in the welcome with no start; the roll times; round 2: grabbing by mouse,
+  touch (touches made in the page, so which finger lifts is exact) and a simulated controller, the slow turn coming back,
+  the zoom's limits, a roll keeping the view, "View from above" and back). `check_chains_roll.py OUT [a|b]`
   with `loaders/servers.mjs` running on the Mandala Blocks tile (as for `check_chains.py`): through each loader, the hello,
   the generator in the tile's frame, 4422 byte for byte, the start, a roll, world-saved's recipe.
 - `phone-check.html` (Mandala Blocks, for the phones, MB9 and MB10): rolls the 36 recorded worlds and 4422 with

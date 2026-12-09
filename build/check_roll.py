@@ -19,6 +19,13 @@ Usage: python3 -I check_roll.py TILE_DIR TEST_HOST_HTML EXPECTED_V1_JSON OUT_PRE
   - a host's world (world-load) closes the screens and has no recipe; a host's world in the welcome opens without the
     start
   - one roll's time in this browser (MB10: the Android is timed by hand)
+  - round 2, grabbing the view: a mouse drag on empty space turns and tilts it (the tilt held between 25 and 80
+    degrees), the slow turn stops while held and comes back a few seconds after; the wheel zooms (no nearer than a
+    quarter); a new roll keeps the angle and zoom; a press on a button is still the button's; by touch: one finger
+    turns, two pinch (and never turn), and when one of two lifts the other carries on without a jump; a controller's
+    right stick turns and its triggers zoom (LT out, RT in)
+  - round 2, "View from above..." in the pause menu: the world as it is, from above; Walk in or Escape: the player
+    exactly where they stood, the world and its unsaved changes as they were
 """
 import sys, os, io, json, hashlib, threading, http.server, functools
 from PIL import Image
@@ -77,7 +84,7 @@ expected = json.load(open(EXPECTED))
 START_WALK, START_NEW = (378, 490), (582, 490)
 NW = {'family': (480, 145), 'points': (480, 195), 'palette': (480, 245), 'seed': (480, 295),
       'roll': (378, 355), 'walk': (582, 355), 'back': (480, 495)}
-PAUSE_NEW = (480, 345)
+PAUSE_NEW, PAUSE_ABOVE = (320, 345), (640, 345)
 
 with sync_playwright() as p:
     b = p.chromium.launch(args=['--use-gl=swiftshader', '--enable-unsafe-swiftshader'])
@@ -202,6 +209,25 @@ with sync_playwright() as p:
     ok('Back: unsaved changes kept, the recipe still 4422', fr.evaluate('Module._Tile_Changed()') == 1 and state(fr)['recipe'] == START, json.dumps(state(fr)['recipe']))
     ok('Back: the world\'s name kept', fr.evaluate("(() => { try { return CCFS.readdir('maps').length } catch (e) { return -1 } })()") >= 1)
 
+    # 6b. "View from above..." (round 2): the world as it is, then back exactly where the player stood
+    at2 = player(fr); ch2 = fr.evaluate('Module._Tile_Changed()')
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(900)
+    shot(pg, '6-pause-two-buttons')
+    click(pg, PAUSE_ABOVE, 2500)
+    ok('"View from above..." in the pause menu: its screen over the view from above', R(fr, 1) == 4 and R(fr, 0) == 1, f'{R(fr, 1)} {R(fr, 0)}')
+    blocks_above = [fr.evaluate(f'Module._Tile_TestGetBlock(127, {y}, {z})') for y in (33, 34) for z in (224, 225, 226)]
+    ok('View from above: the world as it is (the block placed is there), nothing kept or rolled', blocks_above == placed and R(fr, 3) == 0
+       and state(fr)['recipe'] == START, f'{blocks_above}')
+    pg.wait_for_timeout(4000); shot(pg, '6b-above')
+    pg.frame_locator('#t').locator('canvas').focus(); pg.keyboard.press('Escape'); pg.wait_for_timeout(1500)
+    at3 = player(fr)
+    ok('View from above, Escape: back in the game, the player exactly where they stood and facing the same way',
+       R(fr, 0) == 0 and R(fr, 1) == 0 and all(abs(a - c) < 0.05 for a, c in zip(at2, at3)), f'{at2} -> {at3}')
+    ok('View from above: unsaved changes as they were, the clouds back', fr.evaluate('Module._Tile_Changed()') == ch2 and R(fr, 2) == 96)
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(900); click(pg, PAUSE_ABOVE, 2000)
+    pg.frame_locator('#t').locator('canvas').focus(); pg.keyboard.press('ArrowDown'); pg.wait_for_timeout(200); pg.keyboard.press('Enter'); pg.wait_for_timeout(1500)
+    ok('View from above, Walk in: back in the game, where they stood', R(fr, 0) == 0 and all(abs(a - c) < 0.05 for a, c in zip(at2, player(fr))), str(player(fr)))
+
     # 7. a rolled world walked into, built on and saved: world-saved carries its recipe
     pg.keyboard.press('Escape'); pg.wait_for_timeout(900); click(pg, PAUSE_NEW, 300); settle(fr)
     click(pg, NW['family'], 200); settle(fr)           # Terraces, seed 4422
@@ -212,8 +238,11 @@ with sync_playwright() as p:
     ok('Walk in (Terraces): the world\'s own spawn on the ring path', abs(pl[0] - 128.5) < 0.6 and abs(pl[2] - 245.5) < 0.6, str(pl))
     ok('Walk in: no world kept any more', R(fr, 3) == 0)
     def save():
-        n0 = len(pg.evaluate('Object.keys(savedWorlds)'))
-        fr.evaluate('Module._Tile_SaveWorld()'); pg.wait_for_timeout(3500)
+        n0 = pg.evaluate('hostLog.filter(e => e.kind === "world-saved").length')
+        fr.evaluate('Module._Tile_SaveWorld()')
+        try: pg.wait_for_function(f'hostLog.filter(e => e.kind === "world-saved").length > {n0}', timeout=20000)
+        except Exception: pass
+        pg.wait_for_timeout(300)
         names = pg.evaluate('Object.keys(savedWorlds)')
         return pg.evaluate(f'savedMeta[{json.dumps(names[-1])}]') if len(names) > n0 or names else None, names
     meta, names = save()
@@ -242,6 +271,107 @@ with sync_playwright() as p:
     ok('from the start, Back: the start again, over the view from above', R(fr, 1) == 1 and R(fr, 0) == 1, f'{R(fr, 1)} {R(fr, 0)}')
     ok('from the start, Back: the starting world shown again', state(fr)['shown'] == START and state(fr)['recipe'] == START, json.dumps(state(fr)['shown']))
     ctx.close()
+
+    # 11. grabbing the view by mouse (round 2)
+    ctx, pg, fr, errs = hostpage('offline')
+    V = lambda: fr.evaluate('[7,8,9,10,11].map(i => Module._Tile_TestRoll(i))')   # yaw, pitch (x100), zoom (x1000), held, spin (x1000)
+    v0 = V(); pg.wait_for_timeout(1500); v1 = V()
+    ok('the view from above turns by itself at first', v1[0] != v0[0] and v0[4] == 1000, f'{v0} -> {v1}')
+    pg.mouse.move(150, 200); pg.mouse.down(); pg.wait_for_timeout(200)
+    held = V()
+    for i in range(10): pg.mouse.move(150 + 20 * (i + 1), 200); pg.wait_for_timeout(40)
+    v2 = V()
+    turned = ((held[0] - v2[0]) / 100.0) % 360
+    ok('a mouse drag on empty space: held, the turn stopped, and turned with the drag (200 units: about 60 degrees)',
+       held[3] == 1 and v2[4] == 0 and 50 <= turned <= 70, f'{held} -> {v2}, {turned:.1f} degrees')
+    for i in range(10): pg.mouse.move(350, 200 + 30 * (i + 1)); pg.wait_for_timeout(40)
+    vt = V()
+    for i in range(23): pg.mouse.move(350, 500 - 20 * (i + 1)); pg.wait_for_timeout(40)   # (staying inside the box)
+    vb = V()
+    pg.mouse.up(); pg.wait_for_timeout(300)
+    ok('dragging down and up tilts the view, held between 25 and 80 degrees', vt[1] == 8000 and vb[1] == 2500, f'{vt[1] / 100} then {vb[1] / 100}')
+    let_go = V(); pg.wait_for_timeout(2000); mid = V(); pg.wait_for_timeout(4500); later = V()
+    ok('let go: the turn waits (still after 2 s), then comes back (turning again after 6.5 s)',
+       let_go[3] == 0 and mid[4] == 0 and mid[0] == let_go[0] and later[4] > 0 and later[0] != mid[0], f'{let_go} {mid} {later}')
+    for _ in range(3): pg.mouse.move(150, 200); pg.mouse.wheel(0, -100); pg.wait_for_timeout(150)
+    z1 = V()[2]
+    for _ in range(20): pg.mouse.wheel(0, -100); pg.wait_for_timeout(60)
+    z2 = V()[2]
+    for _ in range(30): pg.mouse.wheel(0, 100); pg.wait_for_timeout(60)
+    z3 = V()[2]
+    ok('the wheel zooms in (and no nearer than a quarter) and back out (no further than the whole world)', z1 < 1000 and z2 == 250 and z3 == 1000, f'{z1} {z2} {z3}')
+    for _ in range(4): pg.mouse.wheel(0, -100); pg.wait_for_timeout(60)
+    pg.mouse.move(150, 200); pg.mouse.down(); pg.mouse.move(250, 260, steps=5); pg.mouse.up(); pg.wait_for_timeout(200)
+    keep = V()
+    click(pg, START_NEW, 300); settle(fr); click(pg, NW['palette'], 200); settle(fr)
+    after = V()
+    ok('a new roll keeps the angle, tilt and zoom', abs(after[1] - keep[1]) < 2 and after[2] == keep[2] and abs(((after[0] - keep[0]) / 100 + 180) % 360 - 180) < 25,
+       f'{keep} -> {after}')
+    ok('a click on a button is still the button\'s (Palette cycled)', state(fr)['choices']['palette'] == 'jade', state(fr)['choices']['palette'])
+    ctx.close()
+
+    # 12. by touch: one finger turns, two pinch, lifting one of two never makes the view jump
+    # (touches made in the page itself, so which finger lifts is exact; the game reads them as a phone's)
+    tctx = b.new_context(viewport={'width': 960, 'height': 540}, has_touch=True)
+    pg = tctx.new_page(); pg.goto(f'{HBASE}?tile={base}/#offline'); pg.wait_for_timeout(14000)
+    fr = pg.frames[1]
+    fr.evaluate("""0, window.__touch = function (kind, changed, down) {
+      var c = document.getElementById('canvas');
+      var T = function (p) { return new Touch({ identifier: p[0], target: c, clientX: p[1], clientY: p[2], pageX: p[1], pageY: p[2], screenX: p[1], screenY: p[2] }); };
+      c.dispatchEvent(new TouchEvent(kind, { bubbles: true, cancelable: true, changedTouches: changed.map(T), touches: down.map(T), targetTouches: down.map(T) }));
+    }, 0""")
+    def touch(kind, changed, down):
+        fr.evaluate('([k, c, d]) => __touch(k, c, d)', [kind, changed, down]); pg.wait_for_timeout(60)
+    touch('touchstart', [[0, 150, 250]], [[0, 150, 250]]); touch('touchend', [[0, 150, 250]], []); pg.wait_for_timeout(500)
+    a0 = V()
+    touch('touchstart', [[0, 150, 250]], [[0, 150, 250]])
+    for i in range(10): touch('touchmove', [[0, 150 + 20 * (i + 1), 250]], [[0, 150 + 20 * (i + 1), 250]])
+    a1 = V()
+    turned = ((a0[0] - a1[0]) / 100.0) % 360
+    ok('touch: one finger turns the view (200 units: about 60 degrees)', 45 <= turned <= 75 and a1[3] == 1, f'{a0} -> {a1}, {turned:.1f}')
+    touch('touchend', [[0, 350, 250]], [])
+    touch('touchstart', [[0, 350, 250]], [[0, 350, 250]])
+    touch('touchstart', [[1, 450, 250]], [[0, 350, 250], [1, 450, 250]])
+    for i in range(8):
+        f0, f1 = [0, 350 - 15 * (i + 1), 250], [1, 450 + 15 * (i + 1), 250]
+        touch('touchmove', [f0, f1], [f0, f1])
+    a2 = V()
+    ok('touch: two fingers pinch apart to zoom in, without turning', a2[2] < a1[2] and a2[0] == a1[0], f'{a1} -> {a2}')
+    touch('touchend', [[0, 230, 250]], [[1, 570, 250]])      # the first finger lifts; the second carries on from where it is
+    a3 = V()
+    touch('touchmove', [[1, 580, 250]], [[1, 580, 250]])     # 10 units on
+    a4 = V()
+    jump = ((a3[0] - a4[0]) / 100.0 + 180) % 360 - 180
+    ok('touch: when one of two fingers lifts, the other turns on smoothly from where it is (no jump)', abs(jump - 3.0) < 1.0 and a4[2] == a3[2], f'{a3} -> {a4}: {jump:.2f} degrees')
+    touch('touchend', [[1, 580, 250]], [])
+    pg.wait_for_timeout(300)
+    ok('touch: all fingers up, the view let go', V()[3] == 0)
+    touch('touchstart', [[0, 582, 490]], [[0, 582, 490]]); touch('touchend', [[0, 582, 490]], []); pg.wait_for_timeout(1500)
+    ok('touch: a tap on a button is still the button\'s ("New world...")', R(fr, 1) == 2, str(R(fr, 1)))
+    tctx.close()
+
+    # 13. a controller: the right stick turns and tilts, the triggers zoom
+    PAD = """(() => {
+      const pad = { id: 'Test pad (STANDARD GAMEPAD)', index: 0, connected: true, mapping: 'standard', timestamp: 1,
+        buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })), axes: [0, 0, 0, 0] };
+      navigator.getGamepads = () => [pad, null, null, null];
+      window.__padButton = (i, on) => { pad.buttons[i] = { pressed: on, touched: on, value: on ? 1 : 0 }; pad.timestamp++; };
+      window.__padAxis = (i, v) => { pad.axes[i] = v; pad.timestamp++; };
+    })();"""
+    pctx = b.new_context(viewport={'width': 960, 'height': 540}); pctx.add_init_script(PAD)
+    pg = pctx.new_page(); pg.goto(f'{HBASE}?tile={base}/#offline'); pg.wait_for_timeout(14000)
+    fr = pg.frames[1]
+    fr.evaluate('__padButton(12, true)'); pg.wait_for_timeout(150); fr.evaluate('__padButton(12, false)'); pg.wait_for_timeout(600)   # wakes the pad
+    c0 = V(); fr.evaluate('__padAxis(2, 0.8)'); pg.wait_for_timeout(700); fr.evaluate('__padAxis(2, 0)'); c1 = V()
+    turned = abs(((c1[0] - c0[0]) / 100.0 + 180) % 360 - 180)
+    ok('controller: the right stick turns the view (and stops the slow turn)', 10 <= turned <= 120 and c1[4] == 0, f'{c0} -> {c1}, {turned:.1f}')
+    fr.evaluate('__padAxis(3, 0.8)'); pg.wait_for_timeout(500); fr.evaluate('__padAxis(3, 0)'); c2 = V()
+    ok('controller: the right stick up and down tilts it', c2[1] != c1[1], f'{c1[1]} -> {c2[1]}')
+    fr.evaluate('__padButton(7, true)'); pg.wait_for_timeout(900); fr.evaluate('__padButton(7, false)'); c3 = V()
+    fr.evaluate('__padButton(6, true)'); pg.wait_for_timeout(600); fr.evaluate('__padButton(6, false)'); c4 = V()
+    ok('controller: RT zooms in, LT zooms out', c3[2] < c2[2] and c4[2] > c3[2], f'{c2[2]} -> {c3[2]} -> {c4[2]}')
+    ok('controller: the left stick still moves between buttons (the screen stays open)', R(fr, 1) == 1)
+    pctx.close()
 
     # 10. a host's world in the welcome wins: no start
     ctx, pg, fr, errs = hostpage('gift')

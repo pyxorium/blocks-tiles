@@ -830,8 +830,10 @@
   // right-click places blocks in the game, so keep the browser's menu away (no inline handlers: script-src-attr 'none')
   document.getElementById('canvas').addEventListener('contextmenu', function (e) { e.preventDefault(); });
   // Drag to look (right button): keep the drag's moves coming when the pointer leaves the box
+  // Mandala Blocks: the left button too, so a drag that turns the view from above and is let go outside the box still
+  // ends there (the game hears the release; the view isn't left held)
   document.getElementById('canvas').addEventListener('pointerdown', function (e) {
-    if (e.pointerType === 'mouse' && e.button === 2) { try { e.target.setPointerCapture(e.pointerId); } catch (x) { } }
+    if (e.pointerType === 'mouse') { try { e.target.setPointerCapture(e.pointerId); } catch (x) { } }
   });
   // In a framed tile, a press doesn't move the keyboard into the frame (the game cancels the press's default
   // action), so the keys would never reach the game: take the focus ourselves on every press.
