@@ -220,6 +220,14 @@ the Foundry's `scripts/set-tile-screenshot.mjs`.
 - `phone-check.html` (Mandala Blocks, for the phones, MB9 and MB10): rolls the 36 recorded worlds and 4422 with
   `../tiles/mandala/mandala-gen.js`, checks each file's length and checksum against Node's (written into the page) and
   times each roll. Serve the repo's folder over the home network and open `build/phone-check.html` on the phone.
+- `check_touch_scroll.py TILE_FOLDER [TILE_FOLDER ...]` (both tiles, since Mandala Blocks stage 4): a phone-sized Chromium
+  (390 x 844, touch) opens a tall page framing the tile, as a blog post does, and swipes on the game with real touches
+  (up, down, sideways, a two-finger pinch): the page neither scrolls nor zooms, the game still turns, and a swipe on the
+  page's own words still scrolls it. The fix is in each page's CSS (`touch-action: none` on html, body and the canvas,
+  `overscroll-behavior: none` on html and body), because ClassiCube's touch listeners are on the window and phones
+  treat them as passive. **`build/page/index.html` has the fix but the published Thunderbird Blocks (`tiles/thunderbird/`,
+  version 7) doesn't yet:** a rebuild from these sources gives version 7 byte for byte except `index.html`, until
+  Thunderbird Blocks is republished with it (version 8).
 - `page/test-host.html?tile=http://…/#worlds`: a host to try by hand (`#raku` sends a welcome saying `host: 'raku'`;
   `?allow=…` sets what the frame allows; `?world=…` names the world `#gift` hands over; round 8: `?pack=winter` puts a remembered
   pack in the welcome, `?worldpack=…` names #gift's world's pack, `sendWorld(name, bytes, pack)` from the console; round 9: `#portals`

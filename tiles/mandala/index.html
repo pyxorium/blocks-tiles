@@ -6,9 +6,11 @@
 <title>Mandala Blocks</title>
 <link rel="icon" href="data:,">
 <style>
-  html, body { margin: 0; height: 100%; background: #1b2433; overflow: hidden; }
+  /* the game's touch listeners are on the window, so a phone treats them as passive: without these, a swipe or a pinch
+     on the game also scrolls or zooms the page the tile is framed in (found on the gateways post, Dec 9) */
+  html, body { margin: 0; height: 100%; background: #1b2433; overflow: hidden; touch-action: none; overscroll-behavior: none; }
   /* the canvas fills the box at any shape; no border or padding, or mouse positions are off */
-  #canvas { display: block; border: 0; padding: 0; width: 100%; height: 100%; background: #1b2433; }
+  #canvas { display: block; border: 0; padding: 0; width: 100%; height: 100%; background: #1b2433; touch-action: none; }
   #status { position: fixed; left: 8px; bottom: 6px; color: #cfd6e0; font: 12px system-ui, sans-serif; pointer-events: none; }
 </style>
 </head>
