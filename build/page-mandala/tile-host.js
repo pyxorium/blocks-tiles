@@ -115,8 +115,8 @@
   // Play in Raku (About screen): the tile's own address, opened in Raku in a new tab. Not offered inside Raku:
   // its loading server puts each tile on a name under tiles.lexicographer.space (or tile1 to tile5 under
   // tiles.thunderbird.cafe, the older entry point), and later Raku's welcome will say host: 'raku'.
-  // Mandala Blocks: not published yet (stage 5 fills this in), so "Open in Raku" isn't offered until then
-  var TILE_URI = null;
+  // Mandala Blocks: its own address (published Dec 9 from thunderbird.cafe; republished in place for each version)
+  var TILE_URI = 'at://did:plc:6vxjigxrqizmbo56gojxico3/ing.dasl.masl/3n47l4ie3ksmy';
   var RAKU_LINK = TILE_URI ? 'https://raku.lexicographer.space/#t=' + encodeURIComponent(TILE_URI) + '&a=0' : null;
   var RAKU_TILE_HOSTS = /\.tiles\.(lexicographer\.space|thunderbird\.cafe)$/i;
 

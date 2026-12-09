@@ -51,7 +51,8 @@ What the patch changes (every change is marked "Block sandbox tile" or "Thunderb
   while held and eases back in 4 s after; a new roll keeps the angle and zoom. Every pointer is tracked by its id: the view
   turns only with exactly one down, and when one of two lifts the other carries on from where it is (the dice tiles' pinch
   fix). The page captures the mouse on a press, so a drag let go outside the box still ends. The About screen's title and
-  lines (stage 3's words, final at stage 5); `Tile_SaveWorldTo(path)`. `Game.c`: `Tile_RollInit()`. Screens are swapped with the new one opened before
+  lines (stage 3's words, final at stage 5), and its typed address for when the page can't open Raku
+  (`@thunderbird.cafe/3n47l4ie3ksmy`, Mandala Blocks' own, since stage 5; Thunderbird Blocks' under `#else`); `Tile_SaveWorldTo(path)`. `Game.c`: `Tile_RollInit()`. Screens are swapped with the new one opened before
   the old one closes, so the mouse is never left without a screen holding it (found at stage 3: otherwise the game could
   ask for pointer lock in between and the next clicks go astray).
 - `src/webclient/interop_web.js`: downloads, connections and saved worlds go through the page; the page can hand
@@ -192,6 +193,10 @@ the Foundry's `scripts/set-tile-screenshot.mjs`.
   Folk only and never the same piece twice, a switch to Ambient; round 7, stage 3: `#worlds`' saved world carries its size
   and a JPEG poster of the view (not the save screen, no hotbar or held block), and a world the host hands in
   (`world-load`) opens and, saved again, keeps its name and sends its size).
+- `check_about_mandala.py TILE OUT` (Mandala Blocks, stage 5): About offers Raku on the tile's own page and Open in Raku
+  opens Mandala Blocks' own link (`3n47l4ie3ksmy`); framed without pop-ups, the typed address (three lines) and Back;
+  inside Raku (a name under tiles.lexicographer.space), no Raku line. Proved to fail on the tile as first published
+  (no address: 2 of 7).
 - `check_chains.py OUT [GIFT.cw]` with `loaders/servers.mjs` running (run it from a folder whose `node_modules` has
   `express`, `@dasl/tile-server` 4.4.0 and `@dasl/tile-loader`, with `LOADER_REPLICA` = maze-tiles'
   `test/browser/loader-replica.mjs` and `HOST_DIR` = a folder with `page.html` and the two esbuild bundles of `host-src.js`): Robin's current loader (tile-loader 5.1.0,

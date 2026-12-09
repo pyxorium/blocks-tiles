@@ -286,7 +286,7 @@ diff --git a/src/Menus.c b/src/Menus.c
 index eca96b04f..3c82ecf95 100644
 --- a/src/Menus.c
 +++ b/src/Menus.c
-@@ -512,7 +512,670 @@ static void PauseScreenBase_AddWidgets(struct PauseScreen* s, int width) {
+@@ -512,7 +512,679 @@ static void PauseScreenBase_AddWidgets(struct PauseScreen* s, int width) {
  /*########################################################################################################################*
  *-------------------------------------------------------PauseScreen-------------------------------------------------------*
  *#########################################################################################################################*/
@@ -839,11 +839,20 @@ index eca96b04f..3c82ecf95 100644
 +/* Play in Raku: one line and a button; if the page can't open Raku (pop-ups refused), three lines saying how */
 +#define ABOUT_RAKU_LINES 3
 +static const char* const about_raku_offer = "Play it bigger, with saving and downloads, in Raku.";
++#ifdef CC_TILE_ROLL
++/* Mandala Blocks tile (stage 5): its own address, at://did:plc:6vxjigxrqizmbo56gojxico3/ing.dasl.masl/3n47l4ie3ksmy */
++static const char* const about_raku_typed[ABOUT_RAKU_LINES] = {
++	"This page can't open Raku. In a new tab, go to",
++	"raku.lexicographer.space and type",
++	"@thunderbird.cafe/3n47l4ie3ksmy in the address box."
++};
++#else
 +static const char* const about_raku_typed[ABOUT_RAKU_LINES] = {
 +	"This page can't open Raku. In a new tab, go to",
 +	"raku.lexicographer.space and type",
 +	"@thunderbird.cafe/3n3zem5m6qktq in the address box."
 +};
++#endif
 +/* set by the page (Tile_Web.c): 0 = say nothing (the host is Raku), 1 = offer Raku */
 +extern int  Tile_RakuState(void);
 +extern int  Tile_OpenRaku(void);
