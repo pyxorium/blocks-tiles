@@ -283,10 +283,10 @@ index c9a2d294c..399c5bf80 100644
  
  void MiscOptionsScreen_Show(void) {
 diff --git a/src/Menus.c b/src/Menus.c
-index eca96b04f..fe0edf43c 100644
+index eca96b04f..3c82ecf95 100644
 --- a/src/Menus.c
 +++ b/src/Menus.c
-@@ -512,7 +512,622 @@ static void PauseScreenBase_AddWidgets(struct PauseScreen* s, int width) {
+@@ -512,7 +512,670 @@ static void PauseScreenBase_AddWidgets(struct PauseScreen* s, int width) {
  /*########################################################################################################################*
  *-------------------------------------------------------PauseScreen-------------------------------------------------------*
  *#########################################################################################################################*/
@@ -439,6 +439,7 @@ index eca96b04f..fe0edf43c 100644
 +	ButtonWidget_Add(s, &s->walk,   195, RollStart_Walk);
 +	ButtonWidget_Add(s, &s->change, 195, RollStart_Change);
 +	s->maxVertices = Screen_CalcDefaultMaxVertices(s);
++	s->selectedI   = -1;   /* opens with nothing highlighted (a screen shown again keeps no old highlight) */
 +	Grab_Reset();
 +}
 +static void RollStartScreen_Update(void* screen, float delta) {
@@ -447,9 +448,39 @@ index eca96b04f..fe0edf43c 100644
 +}
 +/* no dimming: the world is the picture */
 +static void RollScreen_RenderPlain(void* screen, float delta) { Screen_Render2Widgets(screen, delta); }
++/* Left and right (the arrow keys, a controller's D-pad and left stick) move between two buttons side by side
++   (owner, Dec 9: they did nothing on the start); up and down step through every button as before */
++static cc_bool Roll_PairStep(struct Screen* s, int hor, struct Widget* a, struct Widget* b) {
++	int i;
++	struct Widget* cur = s->selectedI >= 0 ? s->widgets[s->selectedI] : NULL;
++	struct Widget* want;
++	if (!hor || (cur != a && cur != b)) return false;
++	want = cur == a ? b : a;
++	for (i = 0; i < s->numWidgets; i++) {
++		if (s->widgets[i] != want) continue;
++		Menu_SelectWidget(s, i);
++		return true;
++	}
++	return false;
++}
 +static int RollStartScreen_KeyDown(void* screen, int key, struct InputDevice* device) {
++	struct RollStartScreen* s = (struct RollStartScreen*)screen;
++	int hor, ver;
 +	if (key == device->escapeButton) return true;   /* nothing to go back to: the choice is Walk in or New world */
++	Input_CalcDelta(key, device, &hor, &ver);
++	/* nothing (or the text line) highlighted yet: right takes "New world...", left "Walk in" */
++	if (!ver && hor && (s->selectedI < 1 || s->selectedI > 2)) { Menu_SelectWidget((struct Screen*)s, hor > 0 ? 2 : 1); return true; }
++	if (!ver && Roll_PairStep((struct Screen*)s, hor, (struct Widget*)&s->walk, (struct Widget*)&s->change)) return true;
 +	return Menu_InputDown(screen, key, device);
++}
++static int RollStartScreen_PadAxis(void* screen, struct PadAxisUpdate* upd) {
++	struct RollStartScreen* s = (struct RollStartScreen*)screen;
++	if (upd->axis == PAD_AXIS_LEFT && upd->xSteps && !upd->ySteps) {
++		if (s->selectedI < 1 || s->selectedI > 2) Menu_SelectWidget((struct Screen*)s, upd->xSteps > 0 ? 2 : 1);
++		else Roll_PairStep((struct Screen*)s, upd->xSteps, (struct Widget*)&s->walk, (struct Widget*)&s->change);
++		return true;
++	}
++	return Grab_PadAxis(screen, upd);
 +}
 +static const struct ScreenVTABLE RollStartScreen_VTABLE = {
 +	RollStartScreen_Init,    RollStartScreen_Update, Screen_NullFunc,
@@ -457,7 +488,7 @@ index eca96b04f..fe0edf43c 100644
 +	RollStartScreen_KeyDown, Screen_InputUp,    Screen_TKeyPress, Screen_TText,
 +	Grab_PointerDown,        Grab_PointerUp,    Grab_PointerMove, Grab_MouseScroll,
 +	RollStartScreen_Layout,  Screen_ContextLost, RollStartScreen_ContextRecreated,
-+	Grab_PadAxis
++	RollStartScreen_PadAxis
 +};
 +void RollStartScreen_Show(void) {
 +	struct RollStartScreen* s = &RollStartScreen;
@@ -571,6 +602,7 @@ index eca96b04f..fe0edf43c 100644
 +	ButtonWidget_Add(s, &s->back, 200, NewWorld_Back);
 +	s->maxVertices = Screen_CalcDefaultMaxVertices(s);
 +	s->typing = false;
++	s->selectedI = -1;
 +	Grab_Reset();
 +}
 +static void NewWorldScreen_Update(void* screen, float delta) {
@@ -604,6 +636,7 @@ index eca96b04f..fe0edf43c 100644
 +		if (!Tile_RollBusy()) Tile_RollDo(hor > 0 ? ROLL_DO_NEXT : ROLL_DO_PREV, i);
 +		return true;
 +	}
++	if (!ver && Roll_PairStep((struct Screen*)s, hor, (struct Widget*)&s->roll, (struct Widget*)&s->walk)) return true;
 +	/* the right mouse button on a choice: back through its options */
 +	if (key == CCMOUSE_R) {
 +		int i;
@@ -614,6 +647,20 @@ index eca96b04f..fe0edf43c 100644
 +		}
 +	}
 +	return Menu_InputDown(screen, key, device);
++}
++/* the left stick across: as the arrow keys (a choice steps its options; Roll and Walk in swap) */
++static int NewWorldScreen_PadAxis(void* screen, struct PadAxisUpdate* upd) {
++	struct NewWorldScreen* s = (struct NewWorldScreen*)screen;
++	if (upd->axis == PAD_AXIS_LEFT && upd->xSteps && !upd->ySteps && !s->typing && s->selectedI >= 0) {
++		struct Widget* w = s->widgets[s->selectedI];
++		if (NewWorld_IsChoice(s, w)) {
++			int i = (int)((struct ButtonWidget*)w - s->choices);
++			if (!Tile_RollBusy()) Tile_RollDo(upd->xSteps > 0 ? ROLL_DO_NEXT : ROLL_DO_PREV, i);
++			return true;
++		}
++		if (Roll_PairStep((struct Screen*)s, upd->xSteps, (struct Widget*)&s->roll, (struct Widget*)&s->walk)) return true;
++	}
++	return Grab_PadAxis(screen, upd);
 +}
 +static int NewWorldScreen_KeyPress(void* screen, char keyChar) {
 +	struct NewWorldScreen* s = (struct NewWorldScreen*)screen;
@@ -632,7 +679,7 @@ index eca96b04f..fe0edf43c 100644
 +	NewWorldScreen_KeyDown, Screen_InputUp,    NewWorldScreen_KeyPress, NewWorldScreen_TextChanged,
 +	Grab_PointerDown,       Grab_PointerUp,    Grab_PointerMove,        Grab_MouseScroll,
 +	NewWorldScreen_Layout,  NewWorldScreen_ContextLost, NewWorldScreen_ContextRecreated,
-+	Grab_PadAxis
++	NewWorldScreen_PadAxis
 +};
 +void NewWorldScreen_Show(void) {
 +	struct NewWorldScreen* s = &NewWorldScreen;
@@ -697,6 +744,7 @@ index eca96b04f..fe0edf43c 100644
 +	TextWidget_Add(s,   &s->name);
 +	ButtonWidget_Add(s, &s->walk, 195, Above_Walk);
 +	s->maxVertices = Screen_CalcDefaultMaxVertices(s);
++	s->selectedI   = -1;
 +	Grab_Reset();
 +}
 +static int AboveScreen_KeyDown(void* screen, int key, struct InputDevice* device) {
@@ -909,7 +957,7 @@ index eca96b04f..fe0edf43c 100644
  
  static void PauseScreen_CheckHacksAllowed(void* screen) {
  	struct PauseScreen* s = (struct PauseScreen*)screen;
-@@ -528,13 +1143,63 @@ static void PauseScreen_ContextRecreated(void* screen) {
+@@ -528,13 +1191,63 @@ static void PauseScreen_ContextRecreated(void* screen) {
  	struct FontDesc titleFont;
  	PauseScreenBase_ContextRecreated(s, &titleFont);
  
@@ -973,7 +1021,7 @@ index eca96b04f..fe0edf43c 100644
  	Menu_LayoutButtons(s->btns, s->descs, s->descsCount);
  	Menu_LayoutBack(&s->back);
  	Widget_SetLocation(&s->quit,  ANCHOR_MAX,    ANCHOR_MAX,    5,    5);
-@@ -561,7 +1226,15 @@ static void PauseScreen_Init(void* screen) {
+@@ -561,7 +1274,26 @@ static void PauseScreen_Init(void* screen) {
  	s->descs      = descs;
  	s->descsCount = Array_Elems(descs);
  	PauseScreenBase_AddWidgets(s, 300);
@@ -982,6 +1030,17 @@ index eca96b04f..fe0edf43c 100644
 +#ifdef CC_TILE_ROLL
 +	ButtonWidget_Add(s, &pause_newWorld, 300, Pause_NewWorld);
 +	ButtonWidget_Add(s, &pause_above,    300, Pause_Above);
++	/* the stepping order (owner, Dec 9: down from the six skipped the new row): title, the six, the new row, then
++	   Back to game and About, as they sit on screen */
++	{
++		int i, n = s->numWidgets;
++		struct Widget* nw = s->widgets[n - 2];
++		struct Widget* ab = s->widgets[n - 1];
++		for (i = n - 1; i >= 1 + s->descsCount + 2; i--) s->widgets[i] = s->widgets[i - 2];
++		s->widgets[1 + s->descsCount]     = nw;
++		s->widgets[1 + s->descsCount + 1] = ab;
++	}
++	s->selectedI = -1;   /* opens with nothing highlighted, so stepping always starts from the top */
 +#endif
 +#else
  	ButtonWidget_Add(s, &s->quit, 120, PauseScreenBase_Quit);
@@ -989,7 +1048,48 @@ index eca96b04f..fe0edf43c 100644
  	s->maxVertices = Screen_CalcDefaultMaxVertices(s);
  
  	if (Server.IsSinglePlayer) return;
-@@ -1326,13 +1999,24 @@ void ClassicGenScreen_Show(void) {
+@@ -569,6 +1301,21 @@ static void PauseScreen_Init(void* screen) {
+ 	s->btns[4].flags = WIDGET_FLAG_DISABLED;
+ }
+ 
++#ifdef CC_TILE_ROLL
++/* Mandala Blocks tile: left and right across the new row ("New world..." and "View from above..."); elsewhere the
++   pause menu's own (three buttons a column) */
++static int PauseScreen_KeyDown(void* screen, int key, struct InputDevice* device) {
++	int hor, ver;
++	Input_CalcDelta(key, device, &hor, &ver);
++	if (!ver && Roll_PairStep((struct Screen*)screen, hor, (struct Widget*)&pause_newWorld, (struct Widget*)&pause_above)) return true;
++	return Menu_InputDown(screen, key, device);
++}
++static int PauseScreen_PadAxis(void* screen, struct PadAxisUpdate* upd) {
++	if (upd->xSteps && !upd->ySteps && Roll_PairStep((struct Screen*)screen, upd->xSteps, (struct Widget*)&pause_newWorld, (struct Widget*)&pause_above)) return true;
++	return Menu_PadAxis(screen, upd);
++}
++#endif
++
+ static void PauseScreen_Free(void* screen) {
+ 	Event_Unregister_(&UserEvents.HackPermsChanged, screen, PauseScreen_CheckHacksAllowed);
+ }
+@@ -576,10 +1323,18 @@ static void PauseScreen_Free(void* screen) {
+ static const struct ScreenVTABLE PauseScreen_VTABLE = {
+ 	PauseScreen_Init,   Screen_NullUpdate, PauseScreen_Free, 
+ 	MenuScreen_Render2, Screen_BuildMesh,
++#ifdef CC_TILE_ROLL
++	PauseScreen_KeyDown, Screen_InputUp,   Screen_TKeyPress, Screen_TText,
++#else
+ 	Menu_InputDown,     Screen_InputUp,    Screen_TKeyPress, Screen_TText,
++#endif
+ 	Menu_PointerDown,   Screen_PointerUp,  Menu_PointerMove, Screen_TMouseScroll,
+ 	PauseScreen_Layout, Screen_ContextLost, PauseScreen_ContextRecreated,
++#ifdef CC_TILE_ROLL
++	PauseScreen_PadAxis
++#else
+ 	Menu_PadAxis
++#endif
+ };
+ void PauseScreen_Show(void) {
+ 	struct PauseScreen* s = &PauseScreen;
+@@ -1326,13 +2081,24 @@ void ClassicGenScreen_Show(void) {
  /*########################################################################################################################*
  *----------------------------------------------------SaveLevelScreen------------------------------------------------------*
  *#########################################################################################################################*/
@@ -1014,7 +1114,7 @@ index eca96b04f..fe0edf43c 100644
  } SaveLevelScreen;
  
  static void SaveLevelScreen_UpdateSave(struct SaveLevelScreen* s) {
-@@ -1387,6 +2071,40 @@ static cc_result DoSaveMap(const cc_string* path, struct GZipState* state) {
+@@ -1387,6 +2153,40 @@ static cc_result DoSaveMap(const cc_string* path, struct GZipState* state) {
  	return 0;
  }
  
@@ -1055,7 +1155,7 @@ index eca96b04f..fe0edf43c 100644
  static cc_result SaveLevelScreen_SaveMap(const cc_string* path) {
  	struct GZipState* state;
  	cc_result res;
-@@ -1432,13 +2150,21 @@ static void SaveLevelScreen_Save(void* screen, void* widget) {
+@@ -1432,13 +2232,21 @@ static void SaveLevelScreen_Save(void* screen, void* widget) {
  	if ((res = SaveLevelScreen_SaveMap(&path))) return;
  
  	Chat_Add1("&eSaved map to: %s", &path);
@@ -1077,7 +1177,7 @@ index eca96b04f..fe0edf43c 100644
  		CPE_SendNotifyAction(NOTIFY_ACTION_LEVEL_SAVED, 0);
  	}
  }
-@@ -1513,6 +2239,11 @@ static void SaveLevelScreen_ContextRecreated(void* screen) {
+@@ -1513,6 +2321,11 @@ static void SaveLevelScreen_ContextRecreated(void* screen) {
  #else
  	ButtonWidget_SetConst(&s->file,   "Save file...", &s->titleFont);
  #endif
@@ -1089,7 +1189,7 @@ index eca96b04f..fe0edf43c 100644
  }
  
  static void SaveLevelScreen_Update(void* screen, float delta) {
-@@ -1524,7 +2255,13 @@ static void SaveLevelScreen_Layout(void* screen) {
+@@ -1524,7 +2337,13 @@ static void SaveLevelScreen_Layout(void* screen) {
  	struct SaveLevelScreen* s = (struct SaveLevelScreen*)screen;
  	Widget_SetLocation(&s->input, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -30);
  	Widget_SetLocation(&s->save,  ANCHOR_CENTRE, ANCHOR_CENTRE, 0,  20);
@@ -1103,7 +1203,7 @@ index eca96b04f..fe0edf43c 100644
  
  	Widget_SetLocation(&s->file, ANCHOR_CENTRE, ANCHOR_MAX, 0, 70);
  	Menu_LayoutBack(&s->cancel);
-@@ -1547,6 +2284,10 @@ static void SaveLevelScreen_Init(void* screen) {
+@@ -1547,6 +2366,10 @@ static void SaveLevelScreen_Init(void* screen) {
  	Menu_SelectWidget((struct Screen*)s, 3); /* s->input */
  
  	TextWidget_Add(s, &s->desc);
@@ -1114,7 +1214,7 @@ index eca96b04f..fe0edf43c 100644
  	s->input.onscreenPlaceholder = "Map name";
  	s->input.base.OnTextChanged  = SaveLevelScreen_OnInputTextChanged;
  
-@@ -1582,6 +2323,9 @@ static void TexturePackScreen_EntryClick(void* screen, void* widget) {
+@@ -1582,6 +2405,9 @@ static void TexturePackScreen_EntryClick(void* screen, void* widget) {
  	TexturePack_SetDefault(&file);
  	TexturePack_Url.length = 0;
  	res = TexturePack_ExtractCurrent(true);
@@ -1124,7 +1224,7 @@ index eca96b04f..fe0edf43c 100644
  
  	CPE_SendNotifyAction(NOTIFY_ACTION_TEXTURE_PACK_CHANGED, NOTIFY_ACTION_VALUE__TEXTURE_CHANGE_FROM_USER);
  
-@@ -1599,10 +2343,24 @@ static void TexturePackScreen_FilterFiles(const cc_string* path, void* obj, int
+@@ -1599,10 +2425,24 @@ static void TexturePackScreen_FilterFiles(const cc_string* path, void* obj, int
  		Directory_Enum(path, obj, TexturePackScreen_FilterFiles);
  	} else if (String_CaselessEnds(path, &zip)) {
  		Utils_UNSAFE_TrimFirstDirectory(&relPath);
@@ -1149,7 +1249,7 @@ index eca96b04f..fe0edf43c 100644
  static void TexturePackScreen_LoadEntries(struct ListScreen* s) {
  	static const cc_string path = String_FromConst("texpacks");
  	Directory_Enum(&path, &s->entries, TexturePackScreen_FilterFiles);
-@@ -1616,6 +2374,9 @@ static void TexturePackScreen_UploadCallback(const cc_string* path) {
+@@ -1616,6 +2456,9 @@ static void TexturePackScreen_UploadCallback(const cc_string* path) {
  
  	ListScreen_Reload(&ListScreen);
  	TexturePack_SetDefault(&relPath);
@@ -1159,7 +1259,7 @@ index eca96b04f..fe0edf43c 100644
  #else
  	String_Copy(&TexturePack_Path, path);
  #endif
-@@ -1650,6 +2411,9 @@ void TexturePackScreen_Show(void) {
+@@ -1650,6 +2493,9 @@ void TexturePackScreen_Show(void) {
  	s->EntryClick  = TexturePackScreen_EntryClick;
  	s->DoneClick   = Menu_SwitchPause;
  	s->UpdateEntry = ListScreen_UpdateEntry;
@@ -1268,10 +1368,10 @@ index eeb7d0570..3cc982042 100644
  	Widget_Layout(&s->thumbstick);
 diff --git a/src/webclient/Tile_Web.c b/src/webclient/Tile_Web.c
 new file mode 100644
-index 000000000..1316f4712
+index 000000000..9e32344e8
 --- /dev/null
 +++ b/src/webclient/Tile_Web.c
-@@ -0,0 +1,978 @@
+@@ -0,0 +1,987 @@
 +/* Block sandbox tile: the C half of the "worlds as plain bytes" connection point.
 +   The page writes a world file into the in-memory filesystem, then calls this to load it.
 +   Not part of upstream ClassiCube. */
@@ -1951,7 +2051,9 @@ index 000000000..1316f4712
 +   comes back gently a few seconds after it is let go, from wherever it was left. A new roll keeps the angle and zoom. */
 +#define ROLL_PITCH_DEF   50.0f     /* how steeply the view looks down at first */
 +#define ROLL_PITCH_MIN   25.0f
-+#define ROLL_PITCH_MAX   80.0f
++#define ROLL_PITCH_MAX   90.0f     /* truly straight down (owner, Dec 9: at 80 the ring sat low) */
++#define ROLL_LIFT        0.06f     /* the picture moved up by 3% of the box (in the -1..1 units the box spans), so the
++                                      world sits in the middle of the room between the recipe line and the buttons */
 +#define ROLL_ZOOM_MIN    0.25f     /* the nearest: a quarter of the distance at which the whole world fits */
 +#define ROLL_ZOOM_MAX    1.5f      /* the furthest: half again beyond it, the world small on the ground round it */
 +#define ROLL_ZOOM_DEF    0.78f     /* at first: as stage 3's first preview framed it (owner, Dec 8: "looks good") */
@@ -2000,7 +2102,10 @@ index 000000000..1316f4712
 +	if (ovYaw >= 360.0f) ovYaw -= 360.0f;
 +}
 +static void Overview_Frame(Vec3* pos, Vec2* rot) {
-+	float d, p, look = World.Height * 0.4f, r, yaw;
++	/* it aims at the ground (the edge's height: the plain round the world), so the ground's middle stays in the
++	   middle at every tilt; a world without one (its edge out of range) at 40% of its height */
++	float look = (Env.EdgeHeight > 0 && Env.EdgeHeight < World.Height) ? (float)Env.EdgeHeight : World.Height * 0.4f;
++	float d, p, r, yaw;
 +	Overview_Advance();
 +	d    = Overview_Distance() * ovZoom; p = ovPitch * MATH_DEG2RAD;
 +	r    = d * Math_CosF(p);
@@ -2013,7 +2118,11 @@ index 000000000..1316f4712
 +}
 +static void Overview_GetProjection(struct Matrix* proj) {
 +	float fovy = Camera.Fov * MATH_DEG2RAD, aspect = (float)Game.Width / (float)Game.Height;
++	struct Matrix lift;
 +	Gfx_CalcPerspectiveMatrix(proj, fovy, aspect, (float)(Game_ViewDistance > 600 ? Game_ViewDistance : 600));
++	/* a lens shift: after the perspective, everything moves up the same amount, at every tilt and zoom */
++	Matrix_Translate(&lift, 0.0f, ROLL_LIFT, 0.0f);
++	Matrix_Mul(proj, proj, &lift);
 +}
 +static void Overview_GetView(struct Matrix* mat) {
 +	Vec3 pos; Vec2 rot;

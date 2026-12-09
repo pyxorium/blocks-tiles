@@ -38,10 +38,16 @@ What the patch changes (every change is marked "Block sandbox tile" or "Thunderb
   **"New world..."** and **"View from above..."** side by side under the pause menu's six (the six move a row up); "View from
   above" shows the world the player is in, as it is, turning from above, and "Walk in" or Escape puts them back exactly where
   they stood (only the camera changes). **Grabbing the view** (round 2) on all three screens: a drag on empty space (mouse or
-  one finger) turns it the way the pointer goes and tilts it (25 to 80 degrees), two fingers pinch to zoom, the wheel zooms
+  one finger) turns it the way the pointer goes and tilts it (25 to 90 degrees, 90 truly straight down), two fingers pinch
+  to zoom, the wheel zooms
   (from a quarter of the whole-world distance out to half again beyond it; that distance is the same at every tilt, so
   tilting only tilts: a fix from the owner's preview, Dec 9), the right stick turns and tilts, the triggers zoom (LT out, RT
-  in); the slow turn stops
+  in). It aims at the ground (the edge's height) and the picture is lifted 3% of the box (a lens shift in the projection),
+  so the world sits in the middle of the room between the recipe line and the buttons at every tilt and zoom (owner's
+  screenshot, Dec 9: at 80 degrees the ring sat about 40 px low). Left and right (the arrow keys, the D-pad, the left
+  stick) move between buttons side by side: the start's two, New world's Roll and Walk in, the pause menu's new row (on a
+  choice button they step its options); the pause menu steps from the six into the new row, then Back to game and About;
+  these screens and the pause menu open with nothing highlighted. The slow turn stops
   while held and eases back in 4 s after; a new roll keeps the angle and zoom. Every pointer is tracked by its id: the view
   turns only with exactly one down, and when one of two lifts the other carries on from where it is (the dice tiles' pinch
   fix). The page captures the mouse on a press, so a drag let go outside the box still ends. The About screen's placeholder

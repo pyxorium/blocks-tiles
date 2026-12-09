@@ -24,6 +24,10 @@ Usage: python3 -I check_roll.py TILE_DIR TEST_HOST_HTML EXPECTED_V1_JSON OUT_PRE
     quarter); a new roll keeps the angle and zoom; a press on a button is still the button's; by touch: one finger
     turns, two pinch (and never turn), and when one of two lifts the other carries on without a jump; a controller's
     right stick turns and its triggers zoom (LT out, RT in)
+  - round 2's fixes (owner's tests, Dec 9): looking straight down (90 degrees) the ring is a true circle, its middle 3%
+    of the box above the box's middle (between the recipe line and the buttons); the arrow keys and a controller's D-pad
+    and left stick move left and right between buttons side by side (the start, Roll and Walk in, the pause menu's new
+    row); the pause menu steps down from the six into the new row
   - round 2, "View from above..." in the pause menu: the world as it is, from above; Walk in or Escape: the player
     exactly where they stood, the world and its unsaved changes as they were
 """
@@ -289,7 +293,7 @@ with sync_playwright() as p:
     for i in range(23): pg.mouse.move(350, 500 - 20 * (i + 1)); pg.wait_for_timeout(40)   # (staying inside the box)
     vb = V()
     pg.mouse.up(); pg.wait_for_timeout(300)
-    ok('dragging down and up tilts the view, held between 25 and 80 degrees', vt[1] == 8000 and vb[1] == 2500, f'{vt[1] / 100} then {vb[1] / 100}')
+    ok('dragging down and up tilts the view, held between 25 and 90 degrees (straight down)', vt[1] == 9000 and vb[1] == 2500, f'{vt[1] / 100} then {vb[1] / 100}')
     D = lambda: fr.evaluate('Module._Tile_TestRoll(12)')
     d_flat = D(); pg.mouse.down(); pg.mouse.move(350, 380, steps=6); d_steep = D(); pg.mouse.up()
     ok('tilting doesn\'t zoom: the view\'s distance stays the same from flat to steep (round 2\'s fix)', d_flat == d_steep and V()[1] != 2500, f'{d_flat} {d_steep}')
@@ -378,6 +382,55 @@ with sync_playwright() as p:
     fr.evaluate('__padButton(6, true)'); pg.wait_for_timeout(600); fr.evaluate('__padButton(6, false)'); c4 = V()
     ok('controller: RT zooms in, LT zooms out', c3[2] < c2[2] and c4[2] > c3[2], f'{c2[2]} -> {c3[2]} -> {c4[2]}')
     ok('controller: the left stick still moves between buttons (the screen stays open)', R(fr, 1) == 1)
+    pctx.close()
+
+    # 14. straight down, centred (round 2's fix): the ring a true circle, its middle 3% above the box's middle
+    import numpy as np
+    def ring_box(im, top=40, bottom=458):
+        a = np.asarray(im.convert('RGB')).astype(int); r, g, b_ = a[..., 0], a[..., 1], a[..., 2]
+        m = (r > 120) & (r < 205) & (r - b_ < 42) & (r - b_ > 10) & (g * 100 >= r * 90) & (g <= r)   # the ring path's warm grey
+        m[:top] = False; m[bottom:] = False
+        cols = np.nonzero(m.sum(axis=0) >= 4)[0]; rows = np.nonzero(m.sum(axis=1) >= 4)[0]
+        return cols.min(), cols.max(), rows.min(), rows.max()
+    ctx, pg, fr, errs = hostpage('offline')
+    pg.mouse.move(150, 120); pg.mouse.down(); pg.mouse.move(150, 520, steps=10); pg.mouse.up()
+    for _ in range(6): pg.mouse.wheel(0, 100); pg.wait_for_timeout(80)   # right out: the whole ring clear of the buttons
+    pg.wait_for_timeout(8000)
+    tilt = V()[1]
+    im = Image.open(io.BytesIO(pg.screenshot(timeout=90000))); im.save(f'{OUTP}-14-straight-down.png')
+    x0, x1, y0, y1 = ring_box(im)
+    cx, cy, w, h = (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0
+    ok('straight down: the tilt reaches 90 degrees', tilt == 9000, str(tilt / 100))
+    ok('straight down: the ring is a true circle (as wide as it is tall)', abs(w - h) <= max(4, 0.02 * w), f'{w} x {h}')
+    ok('straight down: the ring\'s middle 3% above the box\'s middle (480, 254), within 5 px', abs(cx - 480) <= 5 and abs(cy - 253.8) <= 5, f'({cx}, {cy})')
+    ctx.close()
+
+    # 15. left and right between buttons side by side; the pause menu's stepping order (round 2's fixes)
+    ctx, pg, fr, errs = hostpage('offline')
+    pg.frame_locator('#t').locator('canvas').focus()
+    pg.keyboard.press('ArrowRight'); pg.wait_for_timeout(200); pg.keyboard.press('Enter'); pg.wait_for_timeout(300); settle(fr)
+    ok('the start: right highlights "New world..." (Enter opens it)', R(fr, 1) == 2, str(R(fr, 1)))
+    for _ in range(4): pg.keyboard.press('ArrowDown'); pg.wait_for_timeout(120)       # Family, Points, Palette, Seed
+    pg.keyboard.press('ArrowDown'); pg.wait_for_timeout(120)                              # Roll
+    pg.keyboard.press('ArrowRight'); pg.wait_for_timeout(150); pg.keyboard.press('ArrowLeft'); pg.wait_for_timeout(150)
+    pg.keyboard.press('ArrowRight'); pg.wait_for_timeout(150); pg.keyboard.press('Enter'); pg.wait_for_timeout(2000)
+    ok('New world: right and left between Roll and Walk in (Enter on Walk in walks in)', R(fr, 0) == 0 and R(fr, 1) == 0, f'{R(fr, 0)} {R(fr, 1)}')
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(900)
+    for _ in range(7): pg.keyboard.press('ArrowDown'); pg.wait_for_timeout(120)        # the six, then the new row
+    pg.keyboard.press('Enter'); pg.wait_for_timeout(300); settle(fr)
+    ok('the pause menu: down from the six reaches "New world..." next', R(fr, 1) == 2, str(R(fr, 1)))
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(2000)                                # Back
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(900)
+    for _ in range(7): pg.keyboard.press('ArrowDown'); pg.wait_for_timeout(120)
+    pg.keyboard.press('ArrowRight'); pg.wait_for_timeout(150); pg.keyboard.press('Enter'); pg.wait_for_timeout(1500)
+    ok('the pause menu: right from "New world..." to "View from above..."', R(fr, 1) == 4, str(R(fr, 1)))
+    ctx.close()
+    pctx = b.new_context(viewport={'width': 960, 'height': 540}); pctx.add_init_script(PAD)
+    pg = pctx.new_page(); pg.goto(f'{HBASE}?tile={base}/#offline'); pg.wait_for_timeout(14000); fr = pg.frames[1]
+    def pad(i): fr.evaluate(f'__padButton({i}, true)'); pg.wait_for_timeout(150); fr.evaluate(f'__padButton({i}, false)'); pg.wait_for_timeout(250)
+    pad(10)                                    # wakes the pad (a press of the left stick: nothing in menus)
+    pad(15); pad(0); pg.wait_for_timeout(800); settle(fr)                               # D-pad right, A
+    ok('controller: the D-pad\'s right on the start highlights "New world..." (A opens it)', R(fr, 1) == 2, str(R(fr, 1)))
     pctx.close()
 
     # 10. a host's world in the welcome wins: no start
