@@ -9,14 +9,18 @@
 // { action: 'tiles-protocol-down-blocks-payload', payload } coming down. payload.kind says which:
 //
 //   tile -> host  hello        { v: 1 }
-//   host -> tile  welcome      { host?, username?, server?: { mppass, ip, port },
-//                                world?: { name, bytes, pack?, uri?, arrive? }, worlds?: true, pack? }
+//   host -> tile  welcome      { host?, username?, signedIn?, builder?, server?: { mppass, ip, port },
+//                                world?: { name, bytes, pack?, uri?, arrive?, own? }, worlds?: true, pack? }
 //                              (host: who the host is, e.g. 'raku'; the tile then leaves out "Open in Raku";
 //                              pack: the pack the player chose last time, 'storybook' or 'winter', remembered by the host
 //                              because a tile's own storage may not last (in Raku it starts empty on every load);
 //                              world.pack: the pack that world names, which wins over the remembered one;
 //                              world.uri: the world's address, if the host keeps it as a record (round 9);
-//                              world.arrive: the gateway a traveller arrives through, see "Gateways" below)
+//                              world.arrive: the gateway a traveller arrives through, see "Gateways" below;
+//                              building together (stage 2, BT22): signedIn: true when username is a signed-in handle's
+//                              first part (shown white; a typed name is grey); builder: the Builder (1 to 6) this
+//                              player picked last, remembered by the host per browser; world.own: true when the
+//                              world is the player's own record (Save and join saves it in place))
 //   tile -> host  net-open     { id, url }          (only after a welcome with server)
 //   tile -> host  net-send     { id, bytes }
 //   tile -> host  net-close    { id }
@@ -29,7 +33,7 @@
 //                              size: the world in blocks, x and z across, y up; poster: a JPEG of the view when it
 //                              was saved, without the menus or the held block, at most POSTER_MAX pixels a side;
 //                              left out if the game drew no frame in time, e.g. the tile had lost focus)
-//   host -> tile  world-load   { name, bytes, pack?, uri?, arrive? } (any time after welcome; the game loads it, and
+//   host -> tile  world-load   { name, bytes, pack?, uri?, arrive?, own? } (any time after welcome; the game loads it, and
 //                              saving it again later offers the same name; pack: the pack the world names, switched
 //                              to first; uri and arrive as in the welcome's world)
 //   tile -> host  pack-chosen  { pack }             (after any welcome: the player picked a pack in "Change texture
@@ -61,7 +65,37 @@
 // With no host, or a host that isn't Raku, walking into a gateway shows "Gateways lead to other worlds in Raku."
 // (once per visit).
 //
+// Building together, stage 2 (the tile's side; Raku answers these in stage 3):
+//   tile -> host  builder-picked   { builder }      (1 to 6: the player picked a Builder; the host may remember it)
+//   tile -> host  save-quietly     { }              (Save and join: save the open world in place, without a sheet, as
+//                              Save and go does; the host may send save-world for it)
+//   host -> tile  saved-quietly    { ok }           (the answer; ok false: it couldn't, and the player stays alone)
+//   tile -> host  gateway-entered  gains session: true when the session's owner walks into a gateway (BT10); the
+//                              host then answers session-trip, or a note as for any trip (its own Save and go first)
+//   host -> tile  session-trip     { uri, name, arrive? }  (where the session goes: a world record's address, its title,
+//                              the gateway arrived through; the tile then gives everyone 5 seconds' warning)
+//   tile -> host  world-fetch      { uri }          (each copy asks its own host for the session's next world, BT2)
+//   host -> tile  world-fetched    { uri, name, bytes, pack?, note? } / world-fetch-failed { uri }
+//                              (note: one yellow line to show on arriving, e.g. "You can build here, but only Robin
+//                              can save this world.")
+// A host's world-load during a session is ignored (BT25): only the owner's gateway trip changes the session's world.
+// Stage 3 (Raku and rooms, BT26 and BT27):
+//   tile -> host  world-saved      gains uri: the address of the world saved (in a session, the session's world; else
+//                              the open world's, as the host gave it), so a host can tell whose world it is
+//   host -> tile  world-recorded   { uri, title, inPlace }  (the host wrote the world just saved to a record: inPlace when
+//                              it updated the record the world came from. In a session, a save in place of the session's
+//                              own world is told to everyone: the event { t: 'saved', w, uri, title }; alone, the record
+//                              becomes the open world's address, so a session started from it carries it)
+//   tile -> host  session-saved    { uri, title, who, signed }  (someone in the room saved the session's world in place:
+//                              the host may show a link to it)
+//   tile -> host  session-state    { in }   (this copy went into a session or came out of one: a host greys what a
+//                              session ignores, e.g. opening another world)
+
 // Music and sounds (round 7) ship in the tile and never touch the host: see "5. Music and sounds" below.
+//
+// Building together (version 8, stage 1): in a Raku room that shares the tile live, the copies build in one world. The
+// tile speaks the rooms' `live` envelope ('tiles-protocol-up-live-payload' / '…-down-live-payload', live-talk.js's wire)
+// beside these messages; its game connects to a small server inside this page. See "6. Building together" below.
 //
 // The tile's three binary files carry an 8-byte label in front ("TBLOCKS1"), so a PDS that
 // sniffs uploads doesn't take them for wasm, zip or gzip; the page strips it before use.
@@ -97,6 +131,8 @@
   };
   // The footsteps and block sounds: one labelled file holding them all (see make_tile.py), read after the first click.
   var SOUNDS_FILE = 'static/sounds.bin';
+  // building together (stage 2, BT12): the six Builders' skins, one labelled file in the same shape as the sounds
+  var BUILDERS_FILE = 'static/builders.bin';
   var FADE_S = 2;              // fading out on pause, and back in
   // The arrow keys look around: tile hosts refuse pointer lock, so the game turns the view only while the right
   // button is held and dragged (the patch, Window_Web.c); the arrows turn too.
@@ -122,6 +158,7 @@
   var running = false;         // true once the game's main loop has settled
   var pendingWorld = null;     // a world-load that arrived before the game was ready
   var worldUri = null;         // the open world's address, as the host gave it (round 9)
+  var worldOwn = false;        // the open world is the player's own record (the host says; Save and join, stage 2)
 
   function post(kind, fields) {
     if (!host) return;
@@ -158,6 +195,8 @@
   }
   function tileHttp(url) {
     if (sameOrigin(url)) return null;               // let the game fetch its own files
+    var skin = together.skin(url);                  // building together: one of the tile's own Builders (BT12)
+    if (skin) return skin;
     return Promise.resolve({ status: 0 });          // skins, updates etc.: refused without touching the network
   }
 
@@ -207,6 +246,8 @@
 
   var tileNet = {
     open: function (url) {
+      // building together (section 6): the game connects to this page's own server
+      if (together.isLocal(url)) return together.open();
       return (welcome && welcome.server) ? openViaHost(url) : openOffline();
     }
   };
@@ -271,14 +312,19 @@
       var gateways = gatewaysNow();
       askPoster().then(function (poster) {
         var m = { name: name, bytes: buf, size: size, gateways: gateways };
+        var u = together.worldUri();   // stage 3: whose world it is (in a session, the session's)
+        if (u) m.uri = u;
         if (poster) m.poster = poster;
         if (currentPack) m.pack = currentPack;
         post('world-saved', m);
       });
     },
     poster: takePoster,
-    load: function (name, bytes, pack, uri, arrive) {
-      if (!running) { pendingWorld = { name: name, bytes: bytes, pack: pack, uri: uri, arrive: arrive }; return; }
+    load: function (name, bytes, pack, uri, arrive, own) {
+      if (!running) { pendingWorld = { name: name, bytes: bytes, pack: pack, uri: uri, arrive: arrive, own: own }; return; }
+      if (together.active()) return;   // in a session the session's world stays: only the owner's gateway trip changes it (BT25)
+      worldOwn = own === true;
+      together.worldOpened(name);
       if (packById(pack) && pack !== currentPack) setPack(packById(pack));
       var path = safeWorldPath(name);
       window.CCFS.writeFile(path, new Uint8Array(bytes));
@@ -330,9 +376,12 @@
   var tilePortals = {
     found: function (list) {
       lastGateways = list;
-      if (!quietGateways && welcome) post('gateways', { list: list });
+      if (!quietGateways && welcome && !together.active()) post('gateways', { list: list });
+      if (!quietGateways) together.opened();   // a gateway trip's world has opened: arrive at its gateway
     },
     entered: function (g) {
+      // building together: in a session only the owner's walk counts, and takes everyone (BT10)
+      if (together.active()) { together.gateway(g); return; }
       if (welcome && welcome.host === 'raku') {
         var m = { box: g.box, axis: g.axis, at: g.at, facing: compass(g.yaw), yaw: Math.round(g.yaw), changed: g.changed };
         if (worldUri) m.uri = worldUri;
@@ -519,6 +568,1456 @@
   window.addEventListener('keydown', unlock, true);
   window.addEventListener('touchend', unlock, true);
 
+  // ---- 6. Building together (stage 1: the local server, the room's events, the snapshot, BT16 to BT18; stage 2: the
+  //      controls, names, Builders, arriving apart, Remove, the cap, the gateway trip, BT6 to BT12 and BT19 to BT25) ----
+  // In a Raku room whose host shares the tile live, the copies of this tile build in one world. There is no game server:
+  // each copy plays a small Classic-protocol server for its own game (below), so the game runs in its ordinary
+  // multiplayer mode with ClassiCube's protocol unchanged, reached through the same connection point a real server would
+  // be (Module.tileNet). Behind that server, each copy turns what its game does into room events and back, in the room's
+  // `live` envelope (rooms-live-tiles-plan.md, L1 to L8; live-talk.js's wire, written out here because this page isn't a
+  // module). The room numbers every message in one order for everyone (yours come back too), and every copy applies the
+  // same events in that order, so every copy holds the same world: no referee, no host flag (the Pong way).
+  //
+  // How a copy gets into a session (BT16): the game picks single-player or multiplayer as it starts, so the patch
+  // (CC_TILE_TOGETHER) lets this page switch the running game: _Tile_TogetherJoin connects it to this page's server,
+  // _Tile_TogetherLeave puts it back on its own, and the page then opens the session's world as it stands. The page
+  // learns about the room only from the `live` messages; the host's welcome `server` stays the way to a real server.
+  // Stage 2's controls (BT20): one wide button under the pause menu's six and in the touch "..." screen (Build together...,
+  // Join sam..., Building together...), opening one screen the game draws from what this page says (Module.tileTogether,
+  // below): Build together, Join (Save and join), the session (Remove, Change Builder, Leave) and the Builder row. The top-
+  // right status lines tell a player in the room that someone is building. Stage 1's hook stays for the checks:
+  // window.__blocksTogether.start() / .join() / .leave().
+  //
+  // The events (BT18), the `data` of each live message:
+  //   { t: 'start', name, size, who, signed, b, uri? }  the first in the order while no session is going wins; its number
+  //                                       is the session's world number w, carried by every later event
+  //   { t: 'join', w, who, signed, b } / { t: 'leave', w }
+  //   { t: 'here', w, name, starter, names, signed, b, order, uri? }  the copies in a session, when someone new arrives in
+  //                                       the room (the room keeps nothing, so a newcomer learns of a session going on
+  //                                       this way); names, signed, b: by room id; order: the members by when they joined
+  //   { t: 'look', w, b }                 a new Builder picked in the session (b: 1 to 6)
+  //   { t: 'remove', w, who }             the session's owner removes someone (BT9): every copy ignores them from then on
+  //   { t: 'trip', w, to, uri, arrive? }  the owner's gateway trip (BT10): everyone's 5 seconds' warning
+  //   { t: 'go', w, uri, name, arrive? }  then the trip itself: its number is the new world number; each copy fetches the
+  //                                       world through its own host (world-fetch) and arrives through that gateway
+  //   { t: 'b', w, c: [x, y, z, id, ...] }   block changes, about every tenth of a second (air is 0)
+  //   { t: 'm', w, p: [x, y, z, yaw, pitch] } where the sender is, about 5 a second, in the protocol's own units
+  //   { t: 'c', w, text }                 a line of chat
+  //   { t: 'offer', w, for }              a copy in the session offering a newcomer the world; the first in the order sends
+  //   { t: 'snap', w, for, upto, i, of, len, sha, bytes } the world as a gzipped ClassicWorld file in pieces (base64);
+  //                                       upto: the offer's number (events after it are applied after the world arrives)
+  // `who` is the sender's player name (the welcome's username, as the game shows it), shown white when `signed` (a signed-
+  // in handle) and grey when typed (BT6); `b` the sender's Builder, 1 to 6 (BT12). The session's owner is the starter
+  // while they're in it, then whoever has been in it longest (BT4, BT9). At most 6 build at once (BT8): a join past that
+  // is ignored by every copy, and movement steps down as the session fills.
+  // Movement and the pieces stay inside the room's allowance (10 a second, bursts of 30) with a few kept back, so a
+  // block change or a join is never refused (Pong's B3); the pieces keep to about half the room's 128 KB a second.
+  var together = (function () {
+    var LIVE_UP = 'tiles-protocol-up-live-payload', LIVE_DOWN = 'tiles-protocol-down-live-payload', LIVE_V = 1;
+    var LOCAL_HOST = 'together.blocks.local', LOCAL_PORT = 25565;
+    var MAX_JSON = 15 * 1024;              // a message's data as JSON, under the room's 16 KB
+    var RATE = 10, BURST = 30;             // the room's allowance per copy (L6), kept here too
+    var KEEP_MOVE = 6, KEEP_SNAP = 3;      // tokens kept back from movement and from the pieces
+    var BLOCK_MS = 100, MOVE_MS = 200, SNAP_MS = 200, DRAW_MS = 50;
+    var PIECE = 9 * 1024;                  // bytes of world a piece: 12 KB as base64, 5 a second, about 60 KB a second
+    var MAX_CHANGES = 1000;                // a block message: at most 1000 changes (about 12 KB as JSON)
+    var WAIT_MS = 5000, TRIES = 3;         // a newcomer asks again after 5 s without progress, at most 3 times
+    var RESEND_MS = 3000;                  // a block message not back in the order after 3 s goes again
+    var CHAT_MAX = 192;
+    var MAX_BUILDING = 6;                  // BT8: a seventh sees "This session is full (6 building)"
+    var BUILDERS = 6;                      // BT12: the Builders that ship in the tile (static/builders.bin)
+    var ARRIVE_APART = 4;                  // BT19: a newcomer lands about four blocks from the session's owner
+    var TRIP_S = 5;                        // BT10: everyone's warning before the owner's gateway trip
+    var FETCH_MS = 20000, SAVE_MS = 20000; // the host's answers to world-fetch and save-quietly, at the latest
+    var SAVE_PATH = 'together.cw';         // the game writes the world a session starts from here (outside maps/)
+    var BUILTIN_MAX = 65;                  // blocks 0 to 65 need no definition (CustomBlocks, level 1)
+    var now = function () { return (window.performance && performance.now) ? performance.now() : Date.now(); };
+
+    var live = { mode: 'none', you: null, here: [] };   // mode 'room' once a page has said who's here
+    var S = null;          // the session, as every copy in the room sees it from the order
+    var me = { status: 'alone' };   // alone | starting | joining | loading | in
+    var model = null;      // the session's world (this copy's copy), once in
+    var server = null;     // the connection from this copy's game, once in
+    var stats = { skins: 0, sent: 0, limits: [], held: 0, piecesSent: 0, piecesGot: 0, joins: 0, joinMs: null, maxJson: 0, snapSent: [], rtt: [] };
+
+    // ---- the live envelope ----
+    function livePost(payload) {
+      if (!host) return;
+      payload.v = LIVE_V;
+      try { host.postMessage({ action: LIVE_UP, payload: payload }, '*'); } catch (e) { }
+    }
+    window.addEventListener('message', function (ev) {
+      if (!host || ev.source !== host) return;
+      var d = ev.data;
+      if (!d || d.action !== LIVE_DOWN || !d.payload || d.payload.v !== LIVE_V) return;
+      var p = d.payload;
+      if (p.kind === 'presence') {
+        if (typeof p.you !== 'string' || !Array.isArray(p.here)) return;
+        live.mode = 'room'; live.you = p.you;
+        live.here = p.here.filter(function (x) { return typeof x === 'string'; });
+        onPresence(Array.isArray(p.joined) ? p.joined.filter(function (x) { return typeof x === 'string'; }) : []);
+      } else if (p.kind === 'message' && live.mode === 'room') {
+        onMessage(p.n, p.from, p.data);
+      } else if (p.kind === 'limit') {
+        stats.limits.push(String(p.reason || ''));
+      }
+    });
+    livePost({ kind: 'hello' });
+    setTimeout(function () { if (live.mode === 'none') livePost({ kind: 'hello' }); }, 500);
+
+    // the room's allowance, kept here so nothing this copy sends is refused
+    var tokens = BURST, tokensAt = now();
+    function tokensNow() { var t = now(); tokens = Math.min(BURST, tokens + (t - tokensAt) * RATE / 1000); tokensAt = t; return tokens; }
+    function send(data, keep) {
+      if (live.mode !== 'room') return false;
+      if (tokensNow() < 1 + (keep || 0)) return false;
+      var text = JSON.stringify(data);
+      var bytes = new TextEncoder().encode(text).length;
+      if (bytes > MAX_JSON) { console.warn('together: a message too big to send (' + bytes + ')'); return true; }
+      stats.maxJson = Math.max(stats.maxJson, bytes);
+      tokens -= 1; stats.sent++;
+      livePost({ kind: 'send', data: data });
+      return true;
+    }
+    var urgent = [];     // start, join, offer, leave, chat: sent first, in the order made
+    function sendSoon(data) { urgent.push(data); pump(); }
+
+    // ---- helpers ----
+    function cleanWho(n) { n = String(n || '').replace(/[^A-Za-z0-9_.]/g, '').slice(0, 16); return n || DEFAULT_NAME; }
+    function cleanText(t, max) {
+      return String(t || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/&(?=[0-9A-Za-z])/g, '')
+        .replace(/[^ -~]/g, '?').slice(0, max);
+    }
+    function myName() { return cleanWho(welcome && welcome.username); }
+    function mySigned() { return !!(welcome && welcome.signedIn === true); }
+    var myBuilder = null;   // 1 to 6 once picked (the welcome's remembered one, else the next free when joining)
+    function cleanBuilder(b) { return isInt(b) && b >= 1 && b <= BUILDERS ? b : null; }
+    // the name as the game shows it: white for a signed-in handle, grey for a typed name (BT6; ClassiCube's &f and &7)
+    function shown(id) {
+      if (!S) return DEFAULT_NAME;
+      return (S.signed[id] ? '&f' : '&7') + (S.names[id] || DEFAULT_NAME);
+    }
+    function plainName(id) { return (S && S.names[id]) || 'Someone'; }
+    // the session's owner (BT4, BT9): the starter while in it, then whoever has been in it longest
+    function ownerId() {
+      if (!S) return null;
+      if (S.members[S.starter]) return S.starter;
+      for (var i = 0; i < S.order.length; i++) if (S.members[S.order[i]]) return S.order[i];
+      return null;
+    }
+    function memberCount() { return S ? Object.keys(S.members).length : 0; }
+    function memberIds() {   // in the order they joined
+      if (!S) return [];
+      var out = S.order.filter(function (id) { return S.members[id]; });
+      Object.keys(S.members).forEach(function (id) { if (out.indexOf(id) < 0) out.push(id); });
+      return out;
+    }
+    function addMember(id, who, signed, b) {
+      S.members[id] = true; S.names[id] = cleanWho(who); S.signed[id] = signed === true; S.builder[id] = cleanBuilder(b) || 1;
+      if (S.order.indexOf(id) < 0) S.order.push(id);
+    }
+    function newSession(w, starter, name, uri) {
+      return { w: w, starter: starter, members: {}, names: {}, signed: {}, builder: {}, order: [], offers: {}, pos: {},
+        removed: {}, name: cleanText(name, 64), uri: typeof uri === 'string' ? uri.slice(0, 512) : null, trip: null };
+    }
+    // the next Builder nobody in the session uses (twins allowed when all six are taken; BT21)
+    function nextFree() {
+      var used = {};
+      if (S) Object.keys(S.members).forEach(function (id) { if (id !== live.you) used[S.builder[id]] = true; });
+      for (var b = 1; b <= BUILDERS; b++) if (!used[b]) return b;
+      return 1;
+    }
+    function isInt(v) { return typeof v === 'number' && isFinite(v) && Math.floor(v) === v; }
+    function b64(u8) {
+      var s = '';
+      for (var i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+      return btoa(s);
+    }
+    function unb64(s) {
+      var bin = atob(s), u = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      return u;
+    }
+    function streamThrough(u8, ts) {
+      var stream = new Blob([u8]).stream().pipeThrough(ts);
+      return new Response(stream).arrayBuffer().then(function (b) { return new Uint8Array(b); });
+    }
+    function gunzip(u8) { return streamThrough(u8, new DecompressionStream('gzip')); }
+    function gzip(u8)   { return streamThrough(u8, new CompressionStream('gzip')); }
+
+    // SHA-256 (the snapshot's check), written out so it works in any frame (crypto.subtle needs a secure context)
+    var SHA_K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,
+      0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,
+      0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+      0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,
+      0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,
+      0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+    function sha256(u8) {
+      var n = u8.length, total = ((n + 9 + 63) >> 6) << 6, m = new Uint8Array(total);
+      m.set(u8); m[n] = 0x80;
+      var bits = n * 8, dv = new DataView(m.buffer);
+      dv.setUint32(total - 8, Math.floor(bits / 0x100000000)); dv.setUint32(total - 4, bits >>> 0);
+      var h = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19], w = new Array(64);
+      for (var off = 0; off < total; off += 64) {
+        for (var i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4);
+        for (i = 16; i < 64; i++) {
+          var a0 = w[i - 15], a1 = w[i - 2];
+          var s0 = ((a0 >>> 7) | (a0 << 25)) ^ ((a0 >>> 18) | (a0 << 14)) ^ (a0 >>> 3);
+          var s1 = ((a1 >>> 17) | (a1 << 15)) ^ ((a1 >>> 19) | (a1 << 13)) ^ (a1 >>> 10);
+          w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+        }
+        var A = h[0], B = h[1], C = h[2], D = h[3], E = h[4], F = h[5], G = h[6], H = h[7];
+        for (i = 0; i < 64; i++) {
+          var S1 = ((E >>> 6) | (E << 26)) ^ ((E >>> 11) | (E << 21)) ^ ((E >>> 25) | (E << 7));
+          var t1 = (H + S1 + ((E & F) ^ (~E & G)) + SHA_K[i] + w[i]) | 0;
+          var S0 = ((A >>> 2) | (A << 30)) ^ ((A >>> 13) | (A << 19)) ^ ((A >>> 22) | (A << 10));
+          var t2 = (S0 + ((A & B) ^ (A & C) ^ (B & C))) | 0;
+          H = G; G = F; F = E; E = (D + t1) | 0; D = C; C = B; B = A; A = (t1 + t2) | 0;
+        }
+        h[0] = (h[0] + A) | 0; h[1] = (h[1] + B) | 0; h[2] = (h[2] + C) | 0; h[3] = (h[3] + D) | 0;
+        h[4] = (h[4] + E) | 0; h[5] = (h[5] + F) | 0; h[6] = (h[6] + G) | 0; h[7] = (h[7] + H) | 0;
+      }
+      return h.map(function (x) { return ('0000000' + (x >>> 0).toString(16)).slice(-8); }).join('');
+    }
+
+    // ---- the world file: NBT read and written back exactly (only the blocks change) ----
+    function nbtRead(u8) {
+      var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), at = 0;
+      function str() { var len = dv.getUint16(at); at += 2; var s = u8.subarray(at, at + len); at += len; return s; }
+      function payload(t) {
+        var v, len, i;
+        switch (t) {
+          case 1: v = dv.getInt8(at); at += 1; return v;
+          case 2: v = dv.getInt16(at); at += 2; return v;
+          case 3: v = dv.getInt32(at); at += 4; return v;
+          case 4: v = u8.slice(at, at + 8); at += 8; return v;
+          case 5: v = u8.slice(at, at + 4); at += 4; return v;
+          case 6: v = u8.slice(at, at + 8); at += 8; return v;
+          case 7: len = dv.getInt32(at); at += 4; v = u8.slice(at, at + len); at += len; return v;
+          case 8: return str().slice();
+          case 9: {
+            var et = dv.getUint8(at); len = dv.getInt32(at + 1); at += 5;
+            var list = [];
+            for (i = 0; i < len; i++) list.push(payload(et));
+            return { et: et, list: list };
+          }
+          case 10: {
+            var tags = [];
+            for (;;) {
+              var tt = dv.getUint8(at); at += 1;
+              if (tt === 0) break;
+              var name = str().slice();
+              tags.push({ t: tt, n: name, v: payload(tt) });
+            }
+            return tags;
+          }
+          case 11: len = dv.getInt32(at); at += 4; v = { count: len, raw: u8.slice(at, at + len * 4) }; at += len * 4; return v;
+          case 12: len = dv.getInt32(at); at += 4; v = { count: len, raw: u8.slice(at, at + len * 8) }; at += len * 8; return v;
+        }
+        throw new Error('NBT: tag ' + t);
+      }
+      var t = dv.getUint8(at); at += 1;
+      if (t !== 10) throw new Error('NBT: not a compound');
+      var name = str().slice();
+      return { t: 10, n: name, v: payload(10) };
+    }
+    function nbtWrite(root) {
+      var parts = [], size = 0;
+      function push(u) { parts.push(u); size += u.length; }
+      function u8of(n, bytes) { var b = new Uint8Array(bytes), d = new DataView(b.buffer); return { b: b, d: d }; }
+      function str(s) { var x = u8of(0, 2); x.d.setUint16(0, s.length); push(x.b); push(s); }
+      function payload(t, v) {
+        var x, i;
+        switch (t) {
+          case 1: x = u8of(0, 1); x.d.setInt8(0, v); push(x.b); return;
+          case 2: x = u8of(0, 2); x.d.setInt16(0, v); push(x.b); return;
+          case 3: x = u8of(0, 4); x.d.setInt32(0, v); push(x.b); return;
+          case 4: case 5: case 6: push(v); return;
+          case 7: x = u8of(0, 4); x.d.setInt32(0, v.length); push(x.b); push(v); return;
+          case 8: str(v); return;
+          case 9: x = u8of(0, 5); x.d.setUint8(0, v.et); x.d.setInt32(1, v.list.length); push(x.b);
+            for (i = 0; i < v.list.length; i++) payload(v.et, v.list[i]); return;
+          case 10:
+            for (i = 0; i < v.length; i++) { push(Uint8Array.of(v[i].t)); str(v[i].n); payload(v[i].t, v[i].v); }
+            push(Uint8Array.of(0)); return;
+          case 11: case 12: x = u8of(0, 4); x.d.setInt32(0, v.count); push(x.b); push(v.raw); return;
+        }
+      }
+      push(Uint8Array.of(10)); str(root.n); payload(10, root.v);
+      var out = new Uint8Array(size), at = 0;
+      for (var i = 0; i < parts.length; i++) { out.set(parts[i], at); at += parts[i].length; }
+      return out;
+    }
+    var ascii = new TextDecoder('latin1');
+    function tagName(tag) { return ascii.decode(tag.n); }
+    function child(tags, name) {
+      if (!tags) return null;
+      for (var i = 0; i < tags.length; i++) if (tagName(tags[i]) === name) return tags[i];
+      return null;
+    }
+    function num(tags, name, dflt) { var t = child(tags, name); return t && typeof t.v === 'number' ? t.v : dflt; }
+    function f32(tags, name, dflt) {
+      var t = child(tags, name);
+      return t && t.t === 5 ? new DataView(t.v.buffer, t.v.byteOffset, 4).getFloat32(0) : dflt;
+    }
+    function bytesOf(tags, name) { var t = child(tags, name); return t && t.t === 7 ? t.v : null; }
+
+    // Our own blocks (round 8's B2, Tile_AddOurBlocks in the patch), as ClassiCube writes them in a world file; added to a
+    // session's world unless the world defines those ids (the patch adds them only in single-player).
+    var OUR_LIGHT = { id: 66, name: 'Torch', collide: 0, speed: 1, tex: [96, 96, 96, 96, 96, 96], transmits: 1, sound: 1,
+      fullBright: 0x8E, shape: 0, draw: 0, fog: [0, 0, 0, 0], coords: null };
+    var OUR_PANES = [
+      { id: 67, name: 'Portal pane-NS', collide: 0, speed: 1, tex: [98, 98, 97, 97, 98, 98], transmits: 1, sound: 6,
+        fullBright: 0xC6, shape: 16, draw: 3, fog: [0, 0, 0, 0], coords: [7, 0, 0, 9, 16, 16] },
+      { id: 68, name: 'Portal pane-WE', collide: 0, speed: 1, tex: [98, 98, 98, 98, 97, 97], transmits: 1, sound: 6,
+        fullBright: 0xC6, shape: 16, draw: 3, fog: [0, 0, 0, 0], coords: [0, 0, 7, 16, 16, 9] }];
+
+    function readDef(tags) {
+      var id = num(tags, 'ID2', num(tags, 'ID', -1)) & 0xFFFF;
+      var tex = bytesOf(tags, 'Textures'), fog = bytesOf(tags, 'Fog'), coords = bytesOf(tags, 'Coords');
+      var nameTag = child(tags, 'Name');
+      var shape = num(tags, 'Shape', 16) & 0xFF;
+      return { id: id, name: nameTag ? ascii.decode(nameTag.v) : 'Block ' + id, collide: num(tags, 'CollideType', 2) & 0xFF,
+        speed: f32(tags, 'Speed', 1), tex: tex ? Array.prototype.slice.call(tex, 0, 6) : [1, 1, 1, 1, 1, 1],
+        transmits: num(tags, 'TransmitsLight', 0) & 0xFF, sound: num(tags, 'WalkSound', 0) & 0xFF,
+        fullBright: num(tags, 'FullBright', 0) & 0xFF, shape: shape, draw: num(tags, 'BlockDraw', 0) & 0xFF,
+        fog: fog ? [fog[0] === 0xFF ? 0 : fog[0], fog[1], fog[2], fog[3]] : [0, 0, 0, 0],
+        coords: coords ? Array.prototype.map.call(coords.subarray(0, 6), function (b) { return (b << 24) >> 24; }) : null };
+    }
+
+    function World(tree, name) {
+      var root = tree.v;
+      this.tree = tree; this.name = name;
+      this.X = num(root, 'X', 0) & 0xFFFF; this.Y = num(root, 'Y', 0) & 0xFFFF; this.Z = num(root, 'Z', 0) & 0xFFFF;
+      var arr = child(root, 'BlockArray');
+      if (!arr || arr.t !== 7 || arr.v.length !== this.X * this.Y * this.Z || !this.X || !this.Y || !this.Z) throw new Error('not a ClassicWorld file');
+      this.blocks = arr.v;
+      var sp = child(root, 'Spawn');
+      sp = sp ? sp.v : null;
+      this.spawn = { x: num(sp, 'X', this.X >> 1) & 0xFFFF, y: num(sp, 'Y', this.Y >> 1) & 0xFFFF, z: num(sp, 'Z', this.Z >> 1) & 0xFFFF,
+        yaw: num(sp, 'H', 0) & 0xFF, pitch: num(sp, 'P', 0) & 0xFF };
+      var meta = child(root, 'Metadata'), cpe = meta ? child(meta.v, 'CPE') : null;
+      cpe = cpe ? cpe.v : null;
+      this.defs = {};
+      var bd = child(cpe, 'BlockDefinitions');
+      if (bd) for (var i = 0; i < bd.v.length; i++) if (bd.v[i].t === 10) { var d = readDef(bd.v[i].v); this.defs[d.id] = d; }
+      if (!this.defs[66]) this.defs[66] = OUR_LIGHT;
+      if (!this.defs[67] && !this.defs[68]) { this.defs[67] = OUR_PANES[0]; this.defs[68] = OUR_PANES[1]; }
+      var cols = child(cpe, 'EnvColors');
+      this.colours = [];
+      var names = ['Sky', 'Cloud', 'Fog', 'Ambient', 'Sunlight', 'Skybox'];   // the protocol's variables 0 to 5
+      for (i = 0; i < names.length; i++) {
+        var c = cols ? child(cols.v, names[i]) : null;
+        this.colours.push(c ? [num(c.v, 'R', 0xFFFF) & 0xFFFF, num(c.v, 'G', 0xFFFF) & 0xFFFF, num(c.v, 'B', 0xFFFF) & 0xFFFF] : null);
+      }
+      var asp = child(cpe, 'EnvMapAspect'), app = child(cpe, 'EnvMapAppearance');
+      this.props = [];   // [property, value] for SetMapEnvProperty
+      if (asp) {
+        var a = asp.v;
+        if (child(a, 'SideBlock')) this.props.push([0, num(a, 'SideBlock', 7) & 0xFFFF]);
+        if (child(a, 'EdgeBlock')) this.props.push([1, num(a, 'EdgeBlock', 8) & 0xFFFF]);
+        if (child(a, 'EdgeHeight')) this.props.push([2, num(a, 'EdgeHeight', 0)]);
+        if (child(a, 'CloudsHeight')) this.props.push([3, num(a, 'CloudsHeight', 0)]);
+        if (child(a, 'CloudsSpeed')) this.props.push([5, Math.round(f32(a, 'CloudsSpeed', 1) * 256)]);
+        if (child(a, 'WeatherSpeed')) this.props.push([6, Math.round(f32(a, 'WeatherSpeed', 1) * 256)]);
+        if (child(a, 'WeatherFade')) this.props.push([7, Math.round(f32(a, 'WeatherFade', 1) * 128)]);
+        if (child(a, 'ExpFog')) this.props.push([8, num(a, 'ExpFog', 0) & 0xFF]);
+        if (child(a, 'SidesOffset')) this.props.push([9, num(a, 'SidesOffset', -2)]);
+        if (child(a, 'SkyboxHor')) this.props.push([10, Math.round(f32(a, 'SkyboxHor', 0) * 1024)]);
+        if (child(a, 'SkyboxVer')) this.props.push([11, Math.round(f32(a, 'SkyboxVer', 0) * 1024)]);
+      } else if (app) {
+        this.props.push([0, num(app.v, 'SideBlock', 7) & 0xFF], [1, num(app.v, 'EdgeBlock', 8) & 0xFF], [2, num(app.v, 'SideLevel', 0)]);
+      }
+      var wt = child(cpe, 'EnvWeatherType');
+      this.weather = wt ? num(wt.v, 'WeatherType', 0) & 0xFF : 0;
+      var cd = child(cpe, 'ClickDistance');
+      this.reach = cd ? num(cd.v, 'Distance', 160) & 0xFFFF : null;
+    }
+    World.prototype.index = function (x, y, z) { return (y * this.Z + z) * this.X + x; };
+    World.prototype.has = function (id) { return id >= 0 && (id <= BUILTIN_MAX || !!this.defs[id]); };
+    World.prototype.inside = function (x, y, z) { return x >= 0 && y >= 0 && z >= 0 && x < this.X && y < this.Y && z < this.Z; };
+    World.prototype.file = function () { return gzip(nbtWrite(this.tree)); };   // the blocks are the tree's own array
+    World.fromFile = function (bytes, name) {
+      return gunzip(bytes).then(function (raw) { return new World(nbtRead(raw), name); });
+    };
+
+    // ---- the local server: ClassiCube's Classic protocol (with the extensions BT17 names) ----
+    var CLIENT_SIZES = { 0x00: 131, 0x05: 9, 0x08: 10, 0x0D: 66, 0x10: 67, 0x11: 69, 0x13: 2, 0x2B: 4 };
+    var EXTS = [['ClickDistance', 1], ['CustomBlocks', 1], ['BlockDefinitions', 1], ['BlockDefinitionsExt', 2],
+      ['InventoryOrder', 1], ['EnvColors', 1], ['EnvMapAspect', 1], ['EnvWeatherType', 1], ['SetSpawnpoint', 1],
+      ['ExtPlayerList', 2]];   // stage 2: names in white or grey over heads and in the player list, and each one's Builder
+    function pkt(size) { var b = new Uint8Array(size); return { b: b, d: new DataView(b.buffer), at: 0 }; }
+    function pStr(p, s) {
+      s = String(s).slice(0, 64);
+      for (var i = 0; i < 64; i++) p.b[p.at + i] = i < s.length ? (s.charCodeAt(i) & 0x7F) : 0x20;
+      p.at += 64;
+    }
+    function p8(p, v) { p.b[p.at++] = v & 0xFF; }
+    function p16(p, v) { p.d.setInt16(p.at, v); p.at += 2; }
+    function p32(p, v) { p.d.setInt32(p.at, v); p.at += 4; }
+    function readStr(u8, at) { var s = ''; for (var i = 0; i < 64; i++) s += String.fromCharCode(u8[at + i]); return s.replace(/ +$/, ''); }
+
+    function defPacket(d) {
+      var speed = Math.max(0, Math.min(255, Math.round(128 + 64 * Math.log2(d.speed > 0 ? d.speed : 1)))), p;
+      var t = d.tex;   // as the world file keeps them: top, bottom, west (x min), east (x max), north (z min), south (z max)
+      if (d.shape === 0) {   // a sprite (the torch): the plain definition, shape 0
+        p = pkt(80); p8(p, 0x23); p8(p, d.id); pStr(p, d.name); p8(p, d.collide); p8(p, speed);
+        p8(p, t[0]); p8(p, t[2]); p8(p, t[1]);
+        p8(p, d.transmits); p8(p, d.sound); p8(p, d.fullBright); p8(p, 0); p8(p, d.draw);
+      } else {               // anything else: the extended one (a box of any size, each side its own picture)
+        var c = d.coords || [0, 0, 0, 16, d.shape, 16];
+        p = pkt(88); p8(p, 0x25); p8(p, d.id); pStr(p, d.name); p8(p, d.collide); p8(p, speed);
+        p8(p, t[0]); p8(p, t[2]); p8(p, t[3]); p8(p, t[4]); p8(p, t[5]); p8(p, t[1]);
+        p8(p, d.transmits); p8(p, d.sound); p8(p, d.fullBright);
+        for (var i = 0; i < 6; i++) p8(p, c[i]);
+        p8(p, d.draw);
+      }
+      p8(p, d.fog[0]); p8(p, d.fog[1]); p8(p, d.fog[2]); p8(p, d.fog[3]);
+      return p.b;
+    }
+
+    function Server(sock) {
+      this.sock = sock; this.buf = new Uint8Array(0); this.phase = 'ident'; this.extLeft = -1;
+      this.out = []; this.flushing = false; this.ready = false; this.closed = false;
+      this.lastPos = null; this.posChanged = false; this.lastMoveSent = 0;
+    }
+    Server.prototype.write = function (u8) {
+      if (this.closed) return;
+      this.out.push(u8);
+      if (this.flushing) return;
+      this.flushing = true;
+      var self = this;
+      setTimeout(function () {
+        self.flushing = false;
+        if (self.closed || !self.out.length) return;
+        var size = 0, i; for (i = 0; i < self.out.length; i++) size += self.out[i].length;
+        var all = new Uint8Array(size), at = 0;
+        for (i = 0; i < self.out.length; i++) { all.set(self.out[i], at); at += self.out[i].length; }
+        self.out = [];
+        if (self.sock.onmessage) self.sock.onmessage({ data: all.buffer });
+      }, 0);
+    };
+    Server.prototype.feed = function (u8) {
+      var b = new Uint8Array(this.buf.length + u8.length); b.set(this.buf); b.set(u8, this.buf.length);
+      var at = 0;
+      while (at < b.length) {
+        var size = CLIENT_SIZES[b[at]];
+        if (!size) { console.warn('together: the game sent packet ' + b[at]); at = b.length; break; }
+        if (at + size > b.length) break;
+        this.handle(b.subarray(at, at + size));
+        at += size;
+      }
+      this.buf = b.slice(at);
+    };
+    Server.prototype.handle = function (p) {
+      var op = p[0], d = new DataView(p.buffer, p.byteOffset, p.byteLength);
+      if (op === 0x00 && this.phase === 'ident') {
+        // the game's login: ClassiCube says it speaks the extensions (0x42); ours, then its list
+        this.phase = 'ext';
+        var info = pkt(67); p8(info, 0x10); pStr(info, 'Thunderbird Blocks'); p16(info, EXTS.length); this.write(info.b);
+        for (var i = 0; i < EXTS.length; i++) {
+          var e = pkt(69); p8(e, 0x11); pStr(e, EXTS[i][0]); p32(e, EXTS[i][1]); this.write(e.b);
+        }
+      } else if (op === 0x10 && this.phase === 'ext') {
+        this.extLeft = d.getInt16(65);
+        if (this.extLeft <= 0) this.levelSupport();
+      } else if (op === 0x11 && this.phase === 'ext') {
+        if (--this.extLeft === 0) this.levelSupport();
+      } else if (op === 0x13 && this.phase === 'cbl') {
+        this.phase = 'world'; this.sendWorld();
+      } else if (op === 0x05 && this.ready) {
+        var x = d.getUint16(1), y = d.getUint16(3), z = d.getUint16(5), mode = p[7], id = p[8];
+        gameChanged(x, y, z, mode === 0 ? 0 : id);
+      } else if (op === 0x08 && this.ready) {
+        var pos = [d.getInt16(2), d.getInt16(4), d.getInt16(6), p[8], p[9]];
+        if (!this.lastPos || pos.some(function (v, k) { return v !== this.lastPos[k]; }, this)) { this.lastPos = pos; this.posChanged = true; }
+      } else if (op === 0x0D && this.ready) {
+        var text = cleanText(readStr(p, 2), 64).trim();
+        if (text) sendSoon({ t: 'c', w: S.w, text: text });
+      }
+    };
+    Server.prototype.levelSupport = function () {
+      this.phase = 'cbl';
+      this.write(Uint8Array.of(0x13, 1));
+    };
+    Server.prototype.sendWorld = function () {
+      if (!model || me.status !== 'in') { this.waiting = true; return; }   // the world is still on its way
+      this.waiting = false;
+      var self = this, w = model;
+      var id = pkt(131); p8(id, 0x00); p8(id, 7); pStr(id, 'Building together'); pStr(id, w.name ? 'In ' + w.name.replace(/[+-]/g, ' ') : '');   // no + or -: the game reads those as hack rules
+      p8(id, 0x64);   // a builder who may place anything, as when playing alone (bedrock and water too)
+      this.write(id.b);
+      this.levelCopied = true; this.later = [];   // changes from here on follow the level (setBlock)
+      this.sendLevel(w, null, function () {
+        self.ready = true;
+        self.later.forEach(function (b) { self.write(b); }); self.later = [];
+        Object.keys(others).forEach(function (k) { if (others[k].pos || others[k].last) showOther(k); });
+        stats.inAt = now();
+        arrivedNote();
+      });
+    };
+    // the level and everything that goes with it (stage 1's; stage 2 sends it again for a gateway trip): the block
+    // definitions (those of the world before taken away), the blocks, colours, weather, this player and the spawn
+    Server.prototype.sendLevel = function (w, before, done) {
+      var self = this;
+      if (w.reach != null) { var r = pkt(3); p8(r, 0x12); p16(r, w.reach); this.write(r.b); }
+      if (before) Object.keys(before).map(Number).forEach(function (k) { if (!w.defs[k]) self.write(Uint8Array.of(0x24, k)); });
+      var ids = Object.keys(w.defs).map(Number).sort(function (a, b) { return a - b; });
+      ids.forEach(function (k) { self.write(defPacket(w.defs[k])); });
+      // one pane in the inventory (the game places the one that suits; round 8)
+      if (w.defs[67] && w.defs[67].name === 'Portal pane-NS') self.write(Uint8Array.of(0x2C, 68, 0));
+      // the level: the blocks gzipped behind their count, in pieces of 1024
+      var raw = new Uint8Array(4 + w.blocks.length);
+      new DataView(raw.buffer).setInt32(0, w.blocks.length); raw.set(w.blocks, 4);
+      var X = w.X, Y = w.Y, Z = w.Z;
+      gzip(raw).then(function (gz) {
+        if (self.closed) return;
+        self.write(Uint8Array.of(0x02));
+        for (var at = 0; at < gz.length; at += 1024) {
+          var c = pkt(1028), len = Math.min(1024, gz.length - at);
+          p8(c, 0x03); p16(c, len); c.b.set(gz.subarray(at, at + len), 3); c.at = 1027;
+          p8(c, Math.floor(100 * (at + len) / gz.length));
+          self.write(c.b);
+        }
+        var f = pkt(7); p8(f, 0x04); p16(f, X); p16(f, Y); p16(f, Z); self.write(f.b);
+        for (var v = 0; v < 6; v++) {
+          var col = w.colours[v], e = pkt(8);
+          p8(e, 0x19); p8(e, v);
+          if (col) { p16(e, col[0]); p16(e, col[1]); p16(e, col[2]); } else { p16(e, -1); p16(e, -1); p16(e, -1); }
+          self.write(e.b);
+        }
+        w.props.forEach(function (pr) { var m = pkt(6); p8(m, 0x29); p8(m, pr[0]); p32(m, pr[1]); self.write(m.b); });
+        self.write(Uint8Array.of(0x1F, w.weather));
+        // this player: where they arrive (BT19: a newcomer a few blocks from the owner, facing them), with their name and
+        // Builder; then the world's own spawn (where R takes them back to)
+        var s = w.spawn, sx = s.x * 32 + 16, sy = s.y * 32 + 51, sz = s.z * 32 + 16;
+        var at2 = arrivalFor(w) || { x: sx, y: sy, z: sz, yaw: s.yaw, pitch: s.pitch };
+        me.arrivedAt = at2;
+        self.write(entityPacket(255, (mySigned() ? '&f' : '&7') + myName(), myBuilder || 1, [at2.x, at2.y, at2.z, at2.yaw, at2.pitch]));
+        self.write(listPacket(255, myName(), (mySigned() ? '&f' : '&7') + myName()));
+        var sp = pkt(9); p8(sp, 0x2E); p16(sp, sx); p16(sp, sy); p16(sp, sz); p8(sp, s.yaw); p8(sp, s.pitch); self.write(sp.b);
+        done();
+      });
+    };
+    Server.prototype.setBlock = function (x, y, z, id) {
+      if (!this.levelCopied) return;   // the level, when it's sent, already holds it
+      var p = pkt(8); p8(p, 0x06); p16(p, x); p16(p, y); p16(p, z); p8(p, id);
+      if (this.ready) this.write(p.b); else this.later.push(p.b);
+    };
+    Server.prototype.chat = function (text, system) {   // system: a yellow line (stage 2 writes notes with note() instead)
+      // ClassiCube shows a line of up to 64 characters; longer lines go on in a second and third
+      var lines = [text.slice(0, 64)];
+      for (var rest = text.slice(64); rest; rest = rest.slice(62)) lines.push('> ' + rest.slice(0, 62));
+      for (var i = 0; i < lines.length; i++) {
+        var p = pkt(66); p8(p, 0x0D); p8(p, system ? 0xFF : 0); pStr(p, lines[i]);
+        this.write(p.b);
+      }
+    };
+    Server.prototype.close = function () { this.closed = true; };   // the game has already closed its side
+
+    // the game's connection to this page's server (Module.tileNet, section 2)
+    function openLocal() {
+      var s = new FakeSocket();
+      s.send = function (data) {
+        if (s.readyState !== OPEN || !server || server.sock !== s) return;
+        server.feed(new Uint8Array(copyBytes(data)));
+      };
+      s.close = function () { if (s.readyState === CLOSED) return; s.readyState = CLOSED; if (server && server.sock === s) server.closed = true; };
+      server = new Server(s);
+      setTimeout(function () { if (s.readyState === CONNECTING) { s.readyState = OPEN; if (s.onopen) s.onopen({}); } }, 0);
+      return s;
+    }
+
+    // ---- other players in this copy's game ----
+    var others = {};   // room id -> { eid, name, prev, last, prevAt, lastAt, shown }
+    var eids = {};
+    function eidFor(id) {
+      if (others[id]) return others[id].eid;
+      for (var e = 0; e < 254; e++) if (!eids[e]) { eids[e] = id; return e; }
+      return -1;
+    }
+    function addOther(id, name) {
+      if (id === live.you || others[id]) { if (others[id]) others[id].name = name; return; }
+      var e = eidFor(id);
+      if (e < 0) return;
+      others[id] = { eid: e, name: name, prev: null, last: null, prevAt: 0, lastAt: 0, shown: null, inGame: false };
+    }
+    // ExtPlayerList (stage 2): a player with a name (colour codes kept: white or grey) and a skin; the skin's name is
+    // one of ours ("tbuilder-3"), which the game asks for as a download and this page answers from the tile's own
+    // files (tileHttp, section 1). In the protocol's units.
+    function entityPacket(eid, name, builder, p) {
+      var q = pkt(138); p8(q, 0x21); p8(q, eid); pStr(q, name); pStr(q, 'tbuilder-' + (cleanBuilder(builder) || 1));
+      p16(q, p[0]); p16(q, p[1]); p16(q, p[2]); p8(q, p[3]); p8(q, p[4]);
+      return q.b;
+    }
+    function listPacket(eid, plain, listed) {   // the player list (Tab): grouped under "Building together"
+      var q = pkt(196); p8(q, 0x16); p16(q, eid); pStr(q, plain); pStr(q, listed); pStr(q, 'Building together'); p8(q, 0);
+      return q.b;
+    }
+    function showOther(id) {
+      var o = others[id];
+      if (!o || !server || !server.ready || !o.last) return;
+      server.write(entityPacket(o.eid, shown(id), S ? S.builder[id] : 1, o.last));
+      server.write(listPacket(o.eid, plainName(id), shown(id)));
+      o.inGame = true; o.shown = o.last.slice();
+    }
+    function hideOther(id) {   // out of this copy's game, kept in the list (a trip: shown again once they move)
+      var o = others[id];
+      if (!o) return;
+      if (o.inGame && server && server.ready) { server.write(Uint8Array.of(0x0C, o.eid)); server.write(Uint8Array.of(0x18, 0, o.eid)); }
+      o.inGame = false; o.last = o.prev = o.shown = null;
+    }
+    function removeOther(id) {
+      var o = others[id];
+      if (!o) return;
+      if (o.inGame && server && server.ready) { server.write(Uint8Array.of(0x0C, o.eid)); server.write(Uint8Array.of(0x18, 0, o.eid)); }
+      delete eids[o.eid]; delete others[id];
+    }
+
+    // ---- arriving a little apart (BT19, owner, Dec 9): about four blocks from the session's owner, facing them ----
+    // In front of the owner first (where they look), then round them in steps of 45 degrees, never where someone in the
+    // session already stands (so a third and fourth don't land inside each other); a spot needs solid ground
+    // within two blocks up or down and room for the body (two blocks of air, no water or lava); none: the session's
+    // spawn, as in stage 1. Directions as the game's own (Vec3_GetDirVector): yaw 0 faces north (z falling), 90 east.
+    var LIQUID = { 8: 1, 9: 1, 10: 1, 11: 1 }, WALK_THROUGH = { 0: 1, 6: 1, 37: 1, 38: 1, 39: 1, 40: 1, 51: 1, 53: 1, 54: 1 };
+    function kindOf(w, id) {   // 'solid', 'liquid' or 'air' (anything the body passes through)
+      var d = w.defs[id];   // a block the world defines (our torch and panes too): by how it collides
+      if (d) {
+        var c = d.collide;
+        return c === 2 || c === 3 || c === 4 ? 'solid' : c === 1 || c === 5 || c === 6 ? 'liquid' : 'air';
+      }
+      return LIQUID[id] ? 'liquid' : WALK_THROUGH[id] ? 'air' : 'solid';
+    }
+    function kindAt(w, x, y, z) {
+      if (x < 0 || z < 0 || x >= w.X || z >= w.Z) return 'out';
+      if (y < 0) return 'solid';
+      if (y >= w.Y) return 'air';
+      return kindOf(w, w.blocks[w.index(x, y, z)]);
+    }
+    function yawToward(fx, fz, tx, tz) {
+      var deg = Math.atan2(tx - fx, -(tz - fz)) * 180 / Math.PI;
+      return Math.round((((deg % 360) + 360) % 360) * 256 / 360) & 255;
+    }
+    function apartFrom(w, t, taken) {   // t: [x, y, z, yaw, pitch] in the protocol's units (y at the eyes: feet + 51)
+      var tx = t[0] / 32, tz = t[2] / 32, feet = Math.floor((t[1] - 51) / 32 + 0.01), face = t[3] * 360 / 256;
+      var turns = [0, 45, -45, 90, -90, 135, -135, 180];
+      for (var i = 0; i < turns.length; i++) {
+        var a = (face + turns[i]) * Math.PI / 180;
+        var cx = Math.floor(tx + Math.sin(a) * ARRIVE_APART), cz = Math.floor(tz - Math.cos(a) * ARRIVE_APART);
+        if (Math.hypot(cx + 0.5 - tx, cz + 0.5 - tz) < ARRIVE_APART - 0.75) continue;
+        if ((taken || []).some(function (q) { return Math.hypot(cx + 0.5 - q[0] / 32, cz + 0.5 - q[2] / 32) < 1.5; })) continue;
+        var steps = [0, 1, -1, 2, -2];
+        for (var k = 0; k < steps.length; k++) {
+          var fy = feet + steps[k];
+          if (kindAt(w, cx, fy - 1, cz) !== 'solid' || kindAt(w, cx, fy, cz) !== 'air' || kindAt(w, cx, fy + 1, cz) !== 'air') continue;
+          return { x: cx * 32 + 16, y: fy * 32 + 51, z: cz * 32 + 16, yaw: yawToward(cx + 0.5, cz + 0.5, tx, tz), pitch: 0 };
+        }
+      }
+      return null;
+    }
+    // where this copy's player arrives in a world just sent: the starter where they stood (the spawn the game wrote), a
+    // newcomer apart from the owner, a gateway trip at the spawn (the game then puts them at the gateway)
+    function arrivalFor(w) {
+      if (me.arrival !== 'apart' || !S) return null;
+      var o = ownerId(), t = o && o !== live.you ? S.pos[o] : null;
+      if (!t) memberIds().some(function (id) { if (id !== live.you && S.pos[id]) { t = S.pos[id]; return true; } return false; });
+      var taken = memberIds().filter(function (id) { return id !== live.you && S.pos[id]; }).map(function (id) { return S.pos[id]; });
+      return t ? apartFrom(w, t, taken) : null;
+    }
+    function arrivedNote() {
+      if (!S) return;
+      if (me.arrival === 'apart') note('You joined ' + plainName(S.starter) + ' in ' + S.name);
+      else if (me.arrival === 'start') note('You started building together in ' + S.name + '. Others in the room can join you.');
+      me.arrival = null;
+      statusShown = null;
+    }
+    // where another player is drawn: between their last two positions, about one update behind (Pong's P18); the game
+    // smooths between these steps itself
+    function drawOthers() {
+      if (!server || !server.ready) return;
+      var t = now();
+      Object.keys(others).forEach(function (id) {
+        var o = others[id];
+        if (!o.last) return;
+        if (!o.inGame) { showOther(id); return; }
+        var p = o.last;
+        if (o.prev) {
+          var gap = Math.max(100, Math.min(400, o.lastAt - o.prevAt)), k = Math.max(0, Math.min(1, (t - o.lastAt) / gap));
+          p = [0, 1, 2].map(function (i) { return Math.round(o.prev[i] + (o.last[i] - o.prev[i]) * k); });
+          var dy = ((o.last[3] - o.prev[3] + 384) % 256) - 128;
+          p.push((Math.round(o.prev[3] + dy * k) + 256) % 256, Math.round(o.prev[4] + (((o.last[4] - o.prev[4] + 384) % 256) - 128) * k + 256) % 256);
+        }
+        if (o.shown && p.every(function (v, i) { return v === o.shown[i]; })) return;
+        var q = pkt(10); p8(q, 0x08); p8(q, o.eid); p16(q, p[0]); p16(q, p[1]); p16(q, p[2]); p8(q, p[3]); p8(q, p[4]);
+        server.write(q.b); o.shown = p;
+      });
+    }
+
+    // ---- block changes: this copy's own, waiting to come back in the order ----
+    var batch = {};        // index -> id: changes made since the last block message (the last one at a place wins)
+    var pending = {};      // index -> { id, k }: own changes the game shows that haven't come back in the order yet
+    var outstanding = [];  // own block messages not yet back: { c, ks, at }
+    var ownK = 0, ownQ = 0;
+    function gameChanged(x, y, z, id) {
+      if (!model || !model.inside(x, y, z) || !model.has(id)) return;
+      var i = model.index(x, y, z);
+      batch[i] = id;
+      pending[i] = { id: id, k: ++ownK };
+    }
+    function flushBlocks() {
+      var keys = Object.keys(batch);
+      if (!keys.length || !S || me.status !== 'in') return;
+      if (tokensNow() < 1) return;
+      var c = [], ks = {}, sent = 0;
+      for (var j = 0; j < keys.length && sent < MAX_CHANGES; j++, sent++) {
+        var i = +keys[j], id = batch[i];
+        var x = i % model.X, z = Math.floor(i / model.X) % model.Z, y = Math.floor(i / (model.X * model.Z));
+        c.push(x, y, z, id); ks[i] = pending[i] ? pending[i].k : 0;
+        delete batch[i];
+      }
+      var data = { t: 'b', w: S.w, q: ++ownQ, c: c };   // q: this copy's own count, to know its message when it comes back
+      if (send(data)) outstanding.push({ data: data, ks: ks, at: now() });
+      else { ownQ--; for (var key in ks) batch[key] = pending[key] ? pending[key].id : batch[key]; }
+    }
+    function resendLost() {
+      var t = now();
+      if (outstanding.length && t - outstanding[0].at > RESEND_MS && tokensNow() >= 1) {
+        var o = outstanding[0];
+        if (send(o.data)) o.at = t;
+      }
+    }
+    // a block message in the order, applied by every copy in the session the same way
+    function applyBlocks(from, c, q) {
+      if (!Array.isArray(c) || c.length % 4 || c.length > MAX_CHANGES * 4) return;
+      var mine = from === live.you, ks = null;
+      if (mine) for (var o = 0; o < outstanding.length; o++) if (outstanding[o].data.q === q) { var back = outstanding.splice(o, 1)[0]; ks = back.ks; stats.rtt.push(Math.round(now() - back.at)); if (stats.rtt.length > 50) stats.rtt.shift(); break; }
+      for (var j = 0; j < c.length; j += 4) {
+        var x = c[j], y = c[j + 1], z = c[j + 2], id = c[j + 3];
+        if (!isInt(x) || !isInt(y) || !isInt(z) || !isInt(id) || !model.inside(x, y, z) || !model.has(id)) continue;
+        var i = model.index(x, y, z);
+        model.blocks[i] = id;
+        var p = pending[i];
+        if (p) {
+          // the game shows this copy's own change, still on its way: it comes later in the order and wins, so nothing
+          // to show now; when it's this very change coming back, it's settled
+          if (mine && ks && ks[i] === p.k) delete pending[i];
+          continue;
+        }
+        if (server) server.setBlock(x, y, z, id);   // the order's answer (the game may show it already)
+      }
+    }
+
+    // ---- the order ----
+    function sessionAlive() {
+      if (!S) return false;
+      for (var id in S.members) if (live.here.indexOf(id) >= 0) return true;
+      return false;
+    }
+    function hereMessage() {
+      var names = {}, signed = {}, b = {};
+      Object.keys(S.members).forEach(function (id) { names[id] = S.names[id] || DEFAULT_NAME; signed[id] = !!S.signed[id]; b[id] = S.builder[id] || 1; });
+      var m = { t: 'here', w: S.w, name: S.name, starter: S.starter, names: names, signed: signed, b: b, order: memberIds() };
+      if (S.uri) m.uri = S.uri;
+      return m;
+    }
+    function onPresence(joined) {
+      if (!S) return;
+      // someone new in the room (or back after a reload): the copies in the session say what's going on, since the room
+      // keeps nothing; the newcomer takes the first such line in the order
+      if (me.status === 'in' && joined.some(function (id) { return id !== live.you && !S.members[id]; })) sendSoon(hereMessage());
+      Object.keys(S.members).forEach(function (id) {
+        if (live.here.indexOf(id) < 0) memberGone(id);
+      });
+      if (!Object.keys(S.members).length) { S = null; statusShown = null; }
+    }
+    function memberGone(id, removed) {
+      if (!S || !S.members[id]) return;
+      delete S.members[id];
+      removeOther(id);
+      if (me.status === 'in' && id !== live.you) note(plainName(id) + (removed ? ' was removed from this session' : ' left'));
+    }
+
+    var buffered = [];     // a newcomer's events while the world is on its way (and everyone's during a trip)
+    function onMessage(n, from, data) {
+      if (!data || typeof data.t !== 'string' || !isInt(n) || typeof from !== 'string') return;
+      var t = data.t;
+      if (t === 'start') {
+        if (S && sessionAlive()) {
+          if (from === live.you && me.status === 'starting') { me.status = 'alone'; join(); }   // someone else's came first
+          return;
+        }
+        S = newSession(n, from, data.name, data.uri);
+        addMember(from, data.who, data.signed, data.b);
+        statusShown = null;
+        if (from === live.you && me.status === 'starting') beginAsStarter();
+        else if (from !== live.you) note(plainName(from) + ' started building together in ' + S.name);
+        return;
+      }
+      if (t === 'here') {   // a session that started before this copy arrived (see onPresence)
+        if ((S && sessionAlive()) || !isInt(data.w) || !data.names || typeof data.names !== 'object') return;
+        var ids = Object.keys(data.names).slice(0, 16);
+        S = newSession(data.w, typeof data.starter === 'string' ? data.starter : from, data.name, data.uri);
+        var order = Array.isArray(data.order) ? data.order.filter(function (id) { return ids.indexOf(id) >= 0; }) : [];
+        order.concat(ids).forEach(function (id) {
+          if (S.members[id]) return;
+          addMember(id, data.names[id], data.signed && data.signed[id], data.b && data.b[id]);
+        });
+        if (!S.members[from]) addMember(from, DEFAULT_NAME, false, 1);
+        if (!sessionAlive()) { S = null; return; }
+        statusShown = null;
+        note(plainName(S.starter) + ' is building in ' + S.name);
+        return;
+      }
+      if (!S || data.w !== S.w) return;
+      if (S.removed[from]) return;   // BT9: nothing from someone the owner removed, in any copy
+      if (t === 'join') {
+        if (!S.members[from] && memberCount() >= MAX_BUILDING) {   // BT8: full; every copy ignores it alike
+          if (from === live.you && me.status === 'joining') { me.status = 'alone'; buffered = []; note('This session is full (' + MAX_BUILDING + ' building)'); }
+          return;
+        }
+        var fresh = !S.members[from];
+        addMember(from, data.who, data.signed, data.b); delete S.offers[from];
+        if (from === live.you) {
+          if (me.status === 'joining') { me.joinN = n; me.upto = null; me.sender = null; me.pieces = null; me.progressAt = now(); buffered = []; }
+          return;
+        }
+        if (me.status === 'in') {
+          addOther(from, S.names[from]); sendSoon({ t: 'offer', w: S.w, for: from });
+          if (server) server.posChanged = true;   // so the newcomer sees this copy's player standing still too
+          if (fresh) note(plainName(from) + ' joined');
+        }
+        return;
+      }
+      if (t === 'leave') { memberGone(from); return; }
+      if (t === 'remove') {   // BT9: only the session's owner, only someone in it, never themselves
+        var who2 = typeof data.who === 'string' ? data.who : null;
+        if (from !== ownerId() || !who2 || who2 === from || !S.members[who2]) return;
+        S.removed[who2] = true;
+        if (who2 === live.you) {
+          if (me.status !== 'alone') { backAlone(model); note('You were removed from this session'); }
+          delete S.members[who2];
+          return;
+        }
+        memberGone(who2, true);
+        return;
+      }
+      if (t === 'offer') {
+        var who = typeof data.for === 'string' ? data.for : null;
+        if (!who || S.offers[who] || !S.members[from]) return;
+        S.offers[who] = { from: from, upto: n };   // the first offer in the order sends
+        if (from === live.you && me.status === 'in') startSnapshot(who, n);
+        if (who === live.you && me.status === 'joining') { me.sender = from; me.upto = n; me.pieces = {}; me.progressAt = now(); }
+        return;
+      }
+      if (t === 'snap') {
+        if (data.for !== live.you || me.status !== 'joining' || from !== me.sender || data.upto !== me.upto) return;
+        gotPiece(data);
+        return;
+      }
+      if (!S.members[from]) return;
+      if (t === 'm' && Array.isArray(data.p) && data.p.length === 5 && data.p.every(isInt)) S.pos[from] = data.p.slice();   // BT19
+      if (t === 'look') {
+        var b = cleanBuilder(data.b);
+        if (!b) return;
+        S.builder[from] = b;
+        if (from !== live.you && others[from] && others[from].inGame) showOther(from);
+        return;
+      }
+      if (t === 'trip' || t === 'go') { if (from === ownerId()) onTrip(n, from, data); return; }
+      if (t === 'saved') { onSaved(from, data); return; }
+      if (t !== 'b' && t !== 'm' && t !== 'c') return;
+      if (me.status === 'joining' || me.status === 'loading') { buffered.push({ n: n, from: from, data: data }); return; }
+      if (me.status !== 'in') return;
+      apply(n, from, data);
+    }
+    function apply(n, from, data) {
+      if (data.t === 'b') applyBlocks(from, data.c, data.q);
+      else if (data.t === 'm') {
+        if (from === live.you || !Array.isArray(data.p) || data.p.length !== 5 || !data.p.every(isInt)) return;
+        addOther(from, S.names[from] || 'Builder');
+        var o = others[from], p = data.p.map(function (v, i) { return i < 3 ? Math.max(-32768, Math.min(32767, v)) : ((v % 256) + 256) % 256; });
+        o.prev = o.last; o.prevAt = o.lastAt; o.last = p; o.lastAt = now();
+      } else if (data.t === 'c') {
+        var text = cleanText(data.text, CHAT_MAX);
+        if (text && server && server.ready) server.chat(shown(from) + '&f: ' + text, false);
+      }
+    }
+
+    // ---- starting, joining, leaving ----
+    function start() {
+      if (live.mode !== 'room' || me.status !== 'alone' || !running) return false;
+      if (S && sessionAlive()) return join();
+      me.status = 'starting';
+      if (!myBuilder) myBuilder = 1;
+      var m = { t: 'start', name: cleanText(worldNameNow(), 64), size: worldSize(), who: myName(), signed: mySigned(), b: myBuilder };
+      if (worldUri) m.uri = worldUri;
+      sendSoon(m);
+      return true;
+    }
+    function worldNameNow() { return lastWorldName === 'soria-moria' ? 'Soria Moria' : (lastWorldName || 'A world'); }
+    function beginAsStarter() {
+      // the world as the game has it now becomes the session's; the game then connects to this page's server
+      var bytes = null;
+      try { if (withCString(SAVE_PATH, function (c) { return _Tile_TogetherWriteWorld(c); }) === 0) bytes = window.CCFS.readFile(SAVE_PATH); } catch (e) { console.warn(e); }
+      if (!bytes) { me.status = 'alone'; sendSoon({ t: 'leave', w: S.w }); return; }
+      me.status = 'loading'; me.arrival = 'start'; buffered = [];
+      enterGame();
+      World.fromFile(bytes, S.name).then(function (w) { model = w; settle(); }, function (e) {
+        console.warn('together: ' + e); leave();
+      });
+    }
+    function join() {
+      if (live.mode !== 'room' || me.status !== 'alone' || !running || !S || !sessionAlive()) return false;
+      if (S.removed[live.you] || memberCount() >= MAX_BUILDING) return false;
+      if (!myBuilder) myBuilder = nextFree();
+      me.status = 'joining'; me.tries = 0; me.joinAsked = now(); me.arrival = 'apart'; stats.joins++;
+      sendSoon({ t: 'join', w: S.w, who: myName(), signed: mySigned(), b: myBuilder });
+      return true;
+    }
+    function gotPiece(m) {
+      if (!isInt(m.i) || !isInt(m.of) || m.i < 0 || m.i >= m.of || m.of > 4096 || typeof m.bytes !== 'string') return;
+      if (me.pieces[m.i]) return;
+      me.pieces[m.i] = m.bytes; me.len = m.len; me.sha = m.sha; me.of = m.of; me.progressAt = now(); stats.piecesGot++;
+      if (Object.keys(me.pieces).length < m.of) return;
+      var parts = [], size = 0;
+      for (var i = 0; i < m.of; i++) { var u = unb64(me.pieces[i]); parts.push(u); size += u.length; }
+      var all = new Uint8Array(size), at = 0;
+      parts.forEach(function (u) { all.set(u, at); at += u.length; });
+      if (size !== me.len || sha256(all) !== me.sha) {
+        me.badChecks = (me.badChecks || 0) + 1;
+        if (me.badChecks > 1) { giveUp('the world didn\'t arrive whole'); return; }
+        askAgain(); return;
+      }
+      me.status = 'loading';
+      enterGame();
+      World.fromFile(all, S.name).then(function (w) {
+        model = w;
+        buffered = buffered.filter(function (e) { return e.n > me.upto; });
+        settle();
+      }, function (e) { giveUp(String(e)); });
+    }
+    // the world is in: apply what came meanwhile, in order, then carry on with the order as it comes
+    function settle() {
+      if (!S) { leave(); return; }
+      var list = buffered; buffered = [];
+      me.status = 'in';
+      Object.keys(S.members).forEach(function (id) { if (id !== live.you) addOther(id, S.names[id]); });
+      list.forEach(function (e) { if (S.members[e.from] || e.data.t === 'b') apply(e.n, e.from, e.data); });
+      if (me.joinAsked) { stats.joinMs = Math.round(now() - me.joinAsked); me.joinAsked = 0; }
+      if (server && server.waiting) server.sendWorld();
+      statusShown = null;
+    }
+    function enterGame() {
+      nameGame();
+      try { withCString(LOCAL_HOST, function (c) { _Tile_TogetherJoin(c, LOCAL_PORT); }); } catch (e) { console.warn(e); }
+    }
+    // the session's world named in the game (stage 4 finding: a level from a server leaves the game's world nameless, so
+    // Save level's box came up blank): the file name a save in the session gets (saveWorld's), '' when leaving
+    function nameGame() {
+      var base = S ? safeWorldPath(S.name).slice(5).replace(/\.cw$/i, '') : '';
+      try { withCString(base, function (c) { _Tile_TogetherSetName(c); }); } catch (e) { console.warn(e); }
+    }
+    function askAgain() {
+      if (++me.tries > TRIES) { giveUp('nobody sent the world'); return; }
+      me.joinN = null; me.upto = null; me.sender = null; me.pieces = null; me.progressAt = now(); buffered = [];
+      me.status = 'joining';
+      sendSoon({ t: 'join', w: S.w, who: myName(), signed: mySigned(), b: myBuilder || 1 });
+    }
+    function giveUp(why) {
+      console.warn('together: could not join (' + why + ')');
+      if (S) sendSoon({ t: 'leave', w: S.w });
+      backAlone(null);
+      note('Couldn\'t join the session: ' + why + '.');
+    }
+    function leave() {
+      if (me.status === 'alone') return false;
+      if (S) sendSoon({ t: 'leave', w: S.w });
+      backAlone(model);
+      return true;
+    }
+    // back to playing alone, in the session's world as it stands (or the game's own start if there is none)
+    function backAlone(w) {
+      var wasInGame = me.status === 'in' || me.status === 'loading';
+      me = { status: 'alone' };
+      statusShown = null; pendingArrive = null;
+      Object.keys(others).forEach(removeOther);
+      batch = {}; pending = {}; outstanding = []; buffered = []; snaps = []; model = null;
+      if (!wasInGame) { if (server) { server.close(); server = null; } return; }
+      try { withCString('', function (c) { _Tile_TogetherSetName(c); }); } catch (e) { }
+      try { _Tile_TogetherLeave(); } catch (e) { console.warn(e); }
+      if (server) { server.close(); server = null; }
+      var name = safeWorldPath((w && w.name) || lastWorldName || 'Building together');
+      (w ? w.file() : Promise.resolve(fallbackWorld)).then(function (bytes) {
+        if (!bytes) return;
+        window.CCFS.writeFile(name, new Uint8Array(bytes));
+        withCString(name, function (p) { _Tile_LoadWorld(p); });
+      });
+    }
+
+    // ---- sending the world to a newcomer: the first offer's copy, frozen at its offer, in pieces ----
+    var snaps = [];
+    function startSnapshot(who, upto) {
+      model.file().then(function (bytes) {
+        var sha = sha256(bytes), of = Math.max(1, Math.ceil(bytes.length / PIECE));
+        snaps.push({ who: who, upto: upto, bytes: bytes, sha: sha, of: of, next: 0, w: S.w });
+        stats.snapSent.push({ who: who, bytes: bytes.length, of: of });
+      });
+    }
+    var lastSnapAt = 0;
+    function sendPiece() {
+      if (!snaps.length || !S || now() - lastSnapAt < SNAP_MS) return;
+      var s = snaps[0];
+      if (!S.members[s.who] || s.w !== S.w) { snaps.shift(); return; }
+      var i = s.next, part = s.bytes.subarray(i * PIECE, (i + 1) * PIECE);
+      if (!send({ t: 'snap', w: s.w, for: s.who, upto: s.upto, i: i, of: s.of, len: s.bytes.length, sha: s.sha, bytes: b64(part) }, KEEP_SNAP)) return;
+      lastSnapAt = now(); stats.piecesSent++;
+      if (++s.next >= s.of) snaps.shift();
+    }
+
+    // ---- the gateway trip (BT10): the owner's Save and go first (the host's), then everyone's 5 seconds, then everyone ----
+    // goes, each copy fetching the world through its own host and arriving through the gateway
+    var pendingArrive = null;   // the gateway to arrive through once the trip's world has opened in the game
+    var tripTimer = null;
+    function ownerEntered(g) {   // the game says this player walked into a gateway's panes, in a session
+      if (me.status !== 'in' || !S) return;
+      if (live.you !== ownerId()) {
+        var now2 = now();
+        if (!me.closedNoteAt || now2 - me.closedNoteAt > 3000) note('Only ' + plainName(ownerId()) + ' can take the session through a gateway.');
+        me.closedNoteAt = now2;
+        return;
+      }
+      if (S.trip) return;   // a trip already on its way
+      if (!(welcome && welcome.host === 'raku')) {
+        if (!noHostNoted) { noHostNoted = true; note(NOTE_NO_HOST); }
+        return;
+      }
+      var m = { box: g.box, axis: g.axis, at: g.at, facing: compass(g.yaw), yaw: Math.round(g.yaw), changed: g.changed, session: true };
+      if (S.uri) m.uri = S.uri;
+      post('gateway-entered', m);
+    }
+    function sessionTrip(m) {    // the host's answer: where the session goes
+      if (me.status !== 'in' || !S || live.you !== ownerId() || S.trip || typeof m.uri !== 'string') return;
+      var d = { t: 'trip', w: S.w, to: cleanText(m.name || 'another world', 64), uri: m.uri.slice(0, 512) };
+      if (m.arrive && cleanBox(m.arrive.box)) d.arrive = { box: cleanBox(m.arrive.box), axis: m.arrive.axis === 'ns' || m.arrive.axis === 'we' ? m.arrive.axis : undefined };
+      sendSoon(d);
+    }
+    function announce(text, small) {
+      try { withCString(text, function (c) { _Tile_TogetherMessage(100, c); }); } catch (e) { }
+      try { withCString(small || '', function (c) { _Tile_TogetherMessage(102, c); }); } catch (e) { }
+    }
+    function onTrip(n, from, data) {
+      if (data.t === 'trip') {
+        if (S.trip || typeof data.uri !== 'string') return;
+        S.trip = { to: cleanText(data.to, 64), uri: data.uri.slice(0, 512), arrive: data.arrive || null, n: n, at: now() };
+        if (me.status === 'in') {
+          var line = plainName(from) + ' is taking everyone to ' + S.trip.to;
+          note(line + ' in ' + TRIP_S + ' s');
+          var left = TRIP_S, trip = S.trip;
+          var tick = function () {
+            if (!S || S.trip !== trip) { announce('', ''); return; }
+            if (left <= 0) {
+              announce('', '');
+              if (live.you === ownerId() && me.status === 'in') sendSoon({ t: 'go', w: S.w, uri: trip.uri, name: trip.to, arrive: trip.arrive || undefined });
+              return;
+            }
+            announce('&e' + line + ' in ' + left + ' s', from === live.you ? '' : '&7' + (lastPointer === 'touch' ? '... > Main menu > Save level' : 'Esc > Save level') + ' to keep a copy');
+            left--; tripTimer = setTimeout(tick, 1000);
+          };
+          if (tripTimer) clearTimeout(tripTimer);
+          tick();
+        }
+        return;
+      }
+      // go: the session's world number becomes this message's; everyone in it fetches the world and arrives
+      if (!S.trip || data.uri !== S.trip.uri) return;
+      var arrive = S.trip.arrive, name = S.trip.to;
+      S.w = n; S.name = name; S.uri = data.uri; S.trip = null; S.offers = {}; snaps = [];
+      if (me.status === 'in') nameGame();
+      statusShown = null;
+      if (me.status === 'joining') { giveUp('the session went to another world'); return; }
+      if (me.status !== 'in') return;
+      me.status = 'loading'; me.trip = { uri: data.uri, n: n, asked: now() }; buffered = [];
+      batch = {}; pending = {}; outstanding = [];
+      Object.keys(others).forEach(hideOther);
+      post('world-fetch', { uri: data.uri });
+      me.trip.timer = setTimeout(function () { tripFailed(data.uri); }, FETCH_MS);
+      me.trip.arrive = arrive;
+    }
+    function tripFailed(uri) {
+      if (!me.trip || me.trip.uri !== uri) return;
+      clearTimeout(me.trip.timer);
+      var name = S ? S.name : 'the next world';
+      leave();
+      note('Couldn\'t follow the session to ' + name + '.');
+    }
+    function worldFetched(m) {
+      if (!me.trip || !m || m.uri !== me.trip.uri || !S) return;
+      var trip = me.trip;
+      clearTimeout(trip.timer);
+      World.fromFile(new Uint8Array(copyBytes(m.bytes)), S.name).then(function (w) {
+        if (me.trip !== trip) return;
+        var before = model ? model.defs : null;
+        model = w; me.trip = null; me.arrival = 'trip';
+        lastWorldName = S.name; worldUri = S.uri;
+        pendingArrive = trip.arrive ? { box: trip.arrive.box, axis: trip.arrive.axis, note: m.note } : { note: m.note };
+        var list = buffered; buffered = [];
+        me.status = 'in';
+        if (server && server.ready) {
+          server.ready = false; server.later = [];
+          server.sendLevel(w, before, function () {
+            server.ready = true;
+            server.later.forEach(function (b) { server.write(b); }); server.later = [];
+            list.forEach(function (e) { if (S && S.members[e.from]) apply(e.n, e.from, e.data); });
+            server.posChanged = true;
+          });
+        }
+      }, function () { tripFailed(trip.uri); });
+    }
+    // the trip's world has opened in the game (its gateways listed): put the player at the gateway, show the host's note
+    function worldOpenedInGame() {
+      if (!pendingArrive || me.status !== 'in') return;
+      var a = pendingArrive; pendingArrive = null;
+      if (a.box) setArrival({ box: a.box, axis: a.axis }, true);
+      if (typeof a.note === 'string' && a.note) note(a.note);
+      note('Everyone arrived in ' + S.name);
+    }
+
+    // ---- "Sam saved Storybook Cove" (stage 3, BT26): a save in place of the session's own world, told to everyone ----
+    // The saver's host says the record was written (world-recorded); only then does the saver's copy tell the others,
+    // like a line of chat. Every copy (those not building too) writes the yellow line and tells its own host, which may
+    // show a link to the world. A credited copy someone else saves stays theirs: no event.
+    function worldRecorded(m) {
+      if (!m || typeof m.uri !== 'string' || m.uri.length > 512) return;
+      var title = cleanText(m.title, 64) || 'this world';
+      if (S && me.status === 'in' && sessionAlive()) {
+        if (m.inPlace === true && S.uri && m.uri === S.uri) sendSoon({ t: 'saved', w: S.w, uri: S.uri, title: title });
+        return;
+      }
+      if (me.status === 'alone') { worldUri = m.uri; worldOwn = true; }   // the record is this copy's open world from now on
+    }
+    function onSaved(from, data) {
+      if (typeof data.uri !== 'string' || data.uri !== S.uri) return;
+      var title = cleanText(data.title, 64) || S.name;
+      note((from === live.you ? 'You' : plainName(from)) + ' saved ' + title);
+      post('session-saved', { uri: S.uri, title: title, who: S.names[from] || DEFAULT_NAME, signed: !!S.signed[from] });
+    }
+    // the session's world saved as Save level does (maps/<name>.cw, which the game's file hook hands on as world-saved,
+    // with the session's address): save-world in a session, and the checks' stand-in for the Save level screen
+    function saveWorld() {
+      if (me.status !== 'in' || !S) return false;
+      try { return withCString(safeWorldPath(S.name), function (c) { return _Tile_TogetherWriteWorld(c); }) === 0; } catch (e) { return false; }
+    }
+    var stateTold = null;   // session-state as last told to the host
+    function tellState() {
+      var on = me.status !== 'alone';
+      if (on === stateTold || !welcome) return;
+      stateTold = on;
+      post('session-state', { in: on });
+    }
+    setInterval(tellState, 250);
+
+    // ---- Save and join (BT20): the host saves the open world in place, then this copy joins ----
+    var saving = null;
+    function saveAndJoin() {
+      if (saving) return;
+      saving = { at: now() };
+      post('save-quietly', {});
+      saving.timer = setTimeout(function () { savedQuietly({ ok: false }); }, SAVE_MS);
+    }
+    function savedQuietly(m) {
+      if (!saving) return;
+      clearTimeout(saving.timer); saving = null;
+      if (m && m.ok === true) { join(); ui.screen = null; }
+      else { note('Couldn\'t save the world, so you didn\'t join.'); }
+    }
+
+    // ---- the Builders (BT12): six skins shipping in the tile, one labelled file (static/builders.bin, as the sounds) ----
+    var builderFiles = null, pictures = {};
+    function loadBuilders() {
+      if (!builderFiles) {
+        builderFiles = fetchLabelled(BUILDERS_FILE).then(function (u) {
+          var n = u[0] | (u[1] << 8) | (u[2] << 16) | (u[3] << 24);
+          var index = JSON.parse(new TextDecoder().decode(u.subarray(4, 4 + n))), data = u.subarray(4 + n), out = {};
+          Object.keys(index).forEach(function (k) { out[k] = data.slice(index[k][0], index[k][0] + index[k][1]); });
+          return out;
+        }).catch(function (e) { console.warn('builders: ' + e); return {}; });
+        builderFiles.then(makePictures);
+      }
+      return builderFiles;
+    }
+    // the menus' pictures: each Builder's front, 16 x 32 (head, body, arms and legs from the classic skin layout)
+    function makePictures(files) {
+      Object.keys(files).forEach(function (k) {
+        var m = /^builder-(\d)$/.exec(k);
+        if (!m) return;
+        var i = +m[1] - 1;
+        try {
+          createImageBitmap(new Blob([files[k]], { type: 'image/png' })).then(function (img) {
+            var c = document.createElement('canvas'); c.width = 64; c.height = 32;
+            var g = c.getContext('2d'); g.drawImage(img, 0, 0);
+            var src = g.getImageData(0, 0, 64, 32).data, out = new Uint8Array(16 * 32 * 4);
+            function copy(sx, sy, w, h, dx, dy, mirror) {
+              for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
+                var fx = mirror ? sx + w - 1 - x : sx + x, si = ((sy + y) * 64 + fx) * 4, di = ((dy + y) * 16 + dx + x) * 4;
+                out[di] = src[si]; out[di + 1] = src[si + 1]; out[di + 2] = src[si + 2]; out[di + 3] = src[si + 3];
+              }
+            }
+            copy(8, 8, 8, 8, 4, 0); copy(20, 20, 8, 12, 4, 8); copy(44, 20, 4, 12, 0, 8); copy(44, 20, 4, 12, 12, 8, true);
+            copy(4, 20, 4, 12, 4, 20); copy(4, 20, 4, 12, 8, 20, true);
+            pictures[i] = out; uiVersion++;
+          });
+        } catch (e) { }
+      });
+    }
+    function skinBytes(url) {   // the game's skin request for one of ours ("…/tbuilder-3.png"), else null
+      var m = /\/tbuilder-([1-6])\.png(?:[?#].*)?$/i.exec(String(url));
+      if (!m) return null;
+      stats.skins++;
+      return loadBuilders().then(function (files) {
+        var b = files['builder-' + m[1]];
+        return b ? { status: 200, bytes: b.slice().buffer } : { status: 404 };
+      });
+    }
+    function pickBuilder(b) {   // the player picked a Builder (1 to 6): remembered by the host, seen by the others
+      b = cleanBuilder(b);
+      if (!b) return;
+      var changed = b !== myBuilder;
+      myBuilder = b;
+      if (changed) post('builder-picked', { builder: b });
+      if (S && me.status === 'in' && S.members[live.you] && changed) {
+        S.builder[live.you] = b;
+        sendSoon({ t: 'look', w: S.w, b: b });
+        if (server && server.ready && server.lastPos) server.write(entityPacket(255, (mySigned() ? '&f' : '&7') + myName(), b, server.lastPos));
+      }
+    }
+
+    // ---- the top-right status lines (BT20): someone building and you not in it, or you in the session ----
+    var statusShown = null, lastPointer = 'mouse';
+    window.addEventListener('pointerdown', function (e) { lastPointer = e.pointerType === 'touch' ? 'touch' : 'mouse'; }, true);
+    function statusLines() {
+      if (live.mode !== 'room' || !S || !sessionAlive()) return ['', ''];
+      if (me.status === 'alone') {
+        if (S.removed[live.you]) return ['', ''];
+        var who = plainName(ownerId() || S.starter);
+        return ['&e' + who + ' is building in ' + S.name, '&e' + (lastPointer === 'touch' ? '... > ' : 'Esc > ') + 'Join ' + who];
+      }
+      return ['&eBuilding together in ' + S.name, ''];
+    }
+    function refreshStatus(force) {
+      if (!running) return;
+      var lines = statusLines(), key = lines.join('\n');
+      if (!force && key === statusShown) return;
+      statusShown = key;
+      try {
+        withCString(lines[0], function (c) { _Tile_TogetherMessage(1, c); });
+        withCString(lines[1], function (c) { _Tile_TogetherMessage(2, c); });
+      } catch (e) { }
+    }
+
+    // ---- the screens (BT20, BT21): what the game's one screen holds, read by the game (Module.tileTogether) ----
+    var ui = { screen: null, pick: 0 }, uiVersion = 1, uiKey = '';
+    function ownWorldChanged() {   // 0 nothing to keep, 1 your own world changed, 2 someone else's (or none saved)
+      var changed = false;
+      try { changed = _Tile_Changed() !== 0; } catch (e) { }
+      return !changed ? 0 : (worldOwn ? 1 : 2);
+    }
+    function usedBy() {   // names (coloured) under each Builder the session's people use
+      var out = ['', '', '', '', '', ''];
+      memberIds().forEach(function (id) {
+        if (id === live.you) return;
+        var i = (S.builder[id] || 1) - 1;
+        out[i] = out[i] ? out[i] + ' ' + shown(id) : shown(id);
+      });
+      return out;
+    }
+    function describe() {
+      var scr = ui.screen;
+      if (!scr) return null;
+      var alive = !!(S && sessionAlive());
+      if (scr === 'start' && alive) scr = ui.screen = 'join';
+      if (scr === 'join' && !alive) scr = ui.screen = 'start';
+      if ((scr === 'session' || scr === 'builder') && me.status === 'alone') scr = ui.screen = alive ? 'join' : 'start';
+      var d = { title: '', line: '', heading: '', builders: 0, sel: ui.pick, under: [], rows: [], buttons: [], off: [], back: 0, ids: [] };
+      if (scr === 'start') {
+        d.title = 'Build together in ' + worldNameNow();
+        d.line = 'Others in the room can join you here.';
+        d.heading = 'Your Builder'; d.builders = BUILDERS;
+        d.buttons = ['Start', 'Cancel'];
+      } else if (scr === 'join') {
+        var who = plainName(S.starter), names = memberIds().map(plainName);
+        d.title = 'Join ' + who + ' in ' + S.name;
+        d.heading = 'Your Builder'; d.builders = BUILDERS; d.under = usedBy();
+        var full = memberCount() >= MAX_BUILDING, removed = !!S.removed[live.you], changed = ownWorldChanged();
+        if (removed) { d.line = 'You were removed from this session'; d.buttons = ['Join', 'Cancel']; d.off = [1, 0]; }
+        else if (full) { d.line = 'This session is full (' + MAX_BUILDING + ' building)'; d.buttons = ['Join', 'Cancel']; d.off = [1, 0]; }
+        else if (saving) { d.line = 'Saving ' + worldNameNow() + '...'; d.buttons = ['Cancel']; }
+        else if (changed === 1) { d.line = 'You changed ' + worldNameNow() + ' since it was saved.'; d.buttons = ['Save and join', 'Join without saving', 'Cancel']; }
+        else if (changed === 2) { d.line = 'Your changes to this world won\'t be kept.'; d.buttons = ['Join', 'Cancel']; }
+        else { d.line = names.length + ' building: ' + names.join(', '); d.buttons = ['Join', 'Cancel']; }
+      } else if (scr === 'session') {
+        d.title = (me.status === 'in' ? 'Building together in ' : 'Joining ') + S.name;
+        d.line = me.status === 'in' ? '' : 'Getting the world...';
+        var owner = ownerId();
+        memberIds().slice(0, 6).forEach(function (id) {
+          d.rows.push((S.signed[id] ? '&f' : '&7') + plainName(id) + '&f' + (id === live.you ? ' (you' + (id === S.starter ? ', started it)' : ')') : (id === S.starter ? ' (started it)' : '')));
+          d.ids.push({ id: id, builder: (S.builder[id] || 1) - 1, remove: owner === live.you && id !== live.you ? 1 : 0 });
+        });
+        d.buttons = ['Change Builder...', 'Leave session']; d.back = 1;
+      } else if (scr === 'builder') {
+        d.title = 'Your Builder'; d.builders = BUILDERS; d.under = usedBy(); d.buttons = ['Done'];
+      }
+      return d;
+    }
+    function uiNow() {
+      var d = describe(), key = JSON.stringify(d) + (Object.keys(pictures).length);
+      if (key !== uiKey) { uiKey = key; uiVersion++; }
+      return d;
+    }
+    function act(what, arg) {
+      var d = uiNow();
+      if (what === 0) {   // the pause menu's (or the "..." screen's) button
+        if (live.mode !== 'room') { ui.screen = null; return; }
+        loadBuilders();
+        ui.screen = me.status === 'alone' ? (S && sessionAlive() ? 'join' : 'start') : 'session';
+        ui.pick = (myBuilder || (me.status === 'alone' ? nextFree() : 1)) - 1;
+        return;
+      }
+      if (what === 4) { ui.screen = null; return; }
+      if (!d) return;
+      if (what === 1 && d.builders && arg >= 0 && arg < BUILDERS) {
+        ui.pick = arg;
+        if (ui.screen === 'builder') pickBuilder(arg + 1);
+        return;
+      }
+      if (what === 2 && d.ids[arg] && d.ids[arg].remove) { sendSoon({ t: 'remove', w: S.w, who: d.ids[arg].id }); return; }
+      if (what !== 3 || !d.buttons[arg] || d.off[arg]) return;
+      var b = d.buttons[arg];
+      if (b === 'Cancel') { if (saving) { clearTimeout(saving.timer); saving = null; } ui.screen = null; }
+      else if (b === 'Start') { pickBuilder(ui.pick + 1); ui.screen = null; start(); }
+      else if (b === 'Join' || b === 'Join without saving') { pickBuilder(ui.pick + 1); ui.screen = null; join(); }
+      else if (b === 'Save and join') { pickBuilder(ui.pick + 1); saveAndJoin(); }
+      else if (b === 'Change Builder...') { ui.screen = 'builder'; ui.pick = (myBuilder || 1) - 1; }
+      else if (b === 'Done') { ui.screen = 'session'; }
+      else if (b === 'Leave session') { ui.screen = null; leave(); }
+    }
+    var tileTogether = {
+      text: function (key, i) {
+        if (key === 'label') {
+          if (live.mode !== 'room') return '';
+          if (me.status !== 'alone') return 'Building together...';
+          return S && sessionAlive() ? 'Join ' + plainName(ownerId() || S.starter) + '...' : 'Build together...';
+        }
+        var d = uiNow();
+        if (!d) return '';
+        if (key === 'under') return d.under[i] || '';
+        if (key === 'row') return d.rows[i] || '';
+        if (key === 'button') return d.buttons[i] || '';
+        return d[key] || '';
+      },
+      num: function (key, i) {
+        var d = uiNow();
+        if (key === 'version') return uiVersion;
+        if (!d) return 0;
+        if (key === 'rows') return d.rows.length;
+        if (key === 'buttons') return d.buttons.length;
+        if (key === 'buttonOff') return d.off[i] ? 1 : 0;
+        if (key === 'rowBuilder') return d.ids[i] ? d.ids[i].builder : -1;
+        if (key === 'rowRemove') return d.ids[i] ? d.ids[i].remove : 0;
+        return d[key] | 0;
+      },
+      act: act,
+      picture: function (i) { return pictures[i] || null; }
+    };
+    // ---- the clock: what goes out, and when ----
+    var lastBlocksAt = 0, lastMoveAt = 0;
+    // BT8: about 5 a second each with up to three building, then less as the session fills, so movement for six stays
+    // near 15 a second of the room's 60 (blocks, joins and the pieces keep the rest)
+    function moveMs() { var n = memberCount(); return n <= 3 ? MOVE_MS : n === 4 ? 250 : n === 5 ? 333 : 400; }
+    var lastStatusAt = 0, lastForceAt = 0;
+    function pump() {
+      while (urgent.length && send(urgent[0])) urgent.shift();
+      if (urgent.length) return;
+      var t = now();
+      if (me.status === 'in') {
+        if (t - lastBlocksAt >= BLOCK_MS) { lastBlocksAt = t; flushBlocks(); resendLost(); }
+        sendPiece();
+        // (lastPos: none yet while a gateway trip's new level loads, though a join asks for a position: stage 3's check)
+        if (server && server.ready && server.posChanged && server.lastPos && t - lastMoveAt >= moveMs()) {
+          if (send({ t: 'm', w: S.w, p: server.lastPos.slice() }, KEEP_MOVE)) { server.posChanged = false; lastMoveAt = t; }
+          else stats.held++;
+        }
+      }
+      if (me.status === 'joining' && t - me.progressAt > WAIT_MS) askAgain();
+      if (t - lastStatusAt > 250) {   // the status lines as they should read (again every 2 s: a world opening clears them)
+        lastStatusAt = t;
+        var force = t - lastForceAt > 2000;
+        if (force) lastForceAt = t;
+        refreshStatus(force);
+      }
+    }
+    setInterval(pump, 25);
+    setInterval(drawOthers, DRAW_MS);
+
+    var lastWorldName = null, fallbackWorld = null;
+    return {
+      open: openLocal,
+      ui: tileTogether,
+      skin: skinBytes,
+      setBuilder: function (b) { myBuilder = cleanBuilder(b); },
+      gateway: ownerEntered,
+      opened: worldOpenedInGame,
+      host: function (kind, m) {   // the host's stage 2 answers
+        if (kind === 'session-trip') sessionTrip(m);
+        else if (kind === 'world-fetched') worldFetched(m);
+        else if (kind === 'world-fetch-failed') { if (m && me.trip) tripFailed(m.uri); }
+        else if (kind === 'saved-quietly') savedQuietly(m);
+        else if (kind === 'world-recorded') worldRecorded(m);
+        else return false;
+        return true;
+      },
+      isLocal: function (url) { return String(url).indexOf('//' + LOCAL_HOST + ':') >= 0; },
+      active: function () { return me.status !== 'alone'; },
+      // the address of the world a save is of: the session's while in one (stage 3), else the open world's
+      worldUri: function () { return me.status === 'in' && S ? S.uri || null : worldUri; },
+      saveWorld: saveWorld,
+      worldOpened: function (name, bytes) { lastWorldName = String(name || '').replace(/\.cw$/i, ''); if (bytes) fallbackWorld = bytes; },
+      api: {
+        start: start, join: join, leave: leave, save: saveWorld,
+        state: function () {
+          return { live: live.mode, you: live.you, here: live.here.slice(), status: me.status,
+            session: S ? { w: S.w, starter: S.starter, owner: ownerId(), members: memberIds(), names: S.names, signed: S.signed,
+              builder: S.builder, removed: Object.keys(S.removed), name: S.name, uri: S.uri, trip: !!S.trip } : null,
+            builder: myBuilder, arrivedAt: me.arrivedAt || null, moveMs: moveMs(), screen: ui.screen, saving: !!saving,
+            others: Object.keys(others).map(function (id) { return { id: id, eid: others[id].eid, name: others[id].name, inGame: others[id].inGame }; }),
+            ready: !!(server && server.ready), pending: Object.keys(pending).length, outstanding: outstanding.length,
+            stats: JSON.parse(JSON.stringify(stats)) };
+        },
+        // for the checks: the session's world as this copy holds it
+        modelSum: function () {
+          if (!model) return null;
+          var h = 2166136261, b = model.blocks;
+          for (var i = 0; i < b.length; i++) { h ^= b[i]; h = Math.imul(h, 16777619); }
+          return h >>> 0;
+        },
+        worldFacts: function (u8) {
+          return World.fromFile(u8, 'test').then(function (w) {
+            var defs = {};
+            Object.keys(w.defs).forEach(function (k) { defs[k] = w.defs[k].name; });
+            return { X: w.X, Y: w.Y, Z: w.Z, defs: defs, colours: w.colours, props: w.props, spawn: w.spawn, weather: w.weather };
+          });
+        },
+        nbtRoundTrip: function (u8) { return gunzip(u8).then(function (raw) { var out = nbtWrite(nbtRead(raw)); return out.length === raw.length && out.every(function (v, i) { return v === raw[i]; }); }); },
+        sha256: sha256,
+        describe: function () { return uiNow(); },
+        act: act,
+        status: statusLines,
+        rawSend: function (data) { return send(data); },   // for the checks: a message as a tampered copy might send it
+        apartFrom: function (u8, t, taken) { return World.fromFile(u8, 'test').then(function (w) { return apartFrom(w, t, taken); }); }
+      }
+    };
+  })();
+  window.__blocksTogether = together.api;
+
   // ---- Messages from the host ----
   window.addEventListener('message', function (ev) {
     if (!host || ev.source !== host) return;
@@ -529,6 +2028,7 @@
     if (kind === 'welcome') {
       if (started || welcome) return;            // too late, or already welcomed
       welcome = m;
+      together.setBuilder(m.builder);   // the Builder this player picked last (the host remembers it, BT22)
       start();
       return;
     }
@@ -537,12 +2037,16 @@
     if (kind === 'net-opened' && s) { s.readyState = OPEN; if (s.onopen) s.onopen({}); }
     else if (kind === 'net-data' && s && m.bytes) { if (s.onmessage) s.onmessage({ data: m.bytes }); }
     else if ((kind === 'net-closed' || kind === 'net-error') && s) { delete sockets[m.id]; s._fail(); }
-    else if (kind === 'world-load' && m.bytes) { tileWorlds.load(m.name, m.bytes, m.pack, m.uri, m.arrive); }
+    else if (kind === 'world-load' && m.bytes) { tileWorlds.load(m.name, m.bytes, m.pack, m.uri, m.arrive, m.own); }
+    else if (together.host(kind, m)) { }
     else if (kind === 'note' && typeof m.text === 'string') { note(m.text); }
     else if (kind === 'step-out' && running) { setArrival({ box: m.box, axis: m.axis }, false); }
     else if (kind === 'save-world' && running) {
       var failed = true;
-      try { failed = _Tile_SaveWorld() !== 0; } catch (e) { }
+      // in a session the game's world came from this page's server and has no name of its own, so the page writes it
+      // (stage 3: the session owner's Save and go before a gateway trip)
+      if (together.active()) failed = !together.saveWorld();
+      else { try { failed = _Tile_SaveWorld() !== 0; } catch (e) { } }
       if (failed) post('world-save-failed', {});
     }
   });
@@ -572,6 +2076,7 @@
         if (welcome && welcome.world && welcome.world.bytes) {
           start = { name: welcome.world.name, bytes: welcome.world.bytes, pack: welcome.world.pack, arrive: welcome.world.arrive };
           worldUri = typeof welcome.world.uri === 'string' ? welcome.world.uri : null;
+          worldOwn = welcome.world.own === true;
         }
         else if (soriaMoria) start = { name: START_WORLD_NAME, bytes: soriaMoria };
       }
@@ -589,6 +2094,7 @@
         tileRaku: tileRaku,
         tileMusic: tileMusic,
         tilePortals: tilePortals,
+        tileTogether: together.ui,
         tileSounds: tileSounds,
         tileBeforeStart: function () {
           // first visit on this origin: the tile's own defaults (a nearer horizon so the ridges fade
@@ -616,6 +2122,7 @@
           _Tile_SetHostKeepsWorlds(welcome && welcome.worlds ? 1 : 0);
           if (!start) return;
           var path = safeWorldPath(start.name);
+          together.worldOpened(start.name, start.bytes);
           window.CCFS.writeFile(path, new Uint8Array(start.bytes));
           withCString(path, function (p) { _Tile_SetStartWorld(p); });
           setArrival(start.arrive, true);
@@ -628,7 +2135,7 @@
           // main loop is up; let the first world settle before loading any world the host sends later
           setTimeout(function () {
             running = true;
-            if (pendingWorld) { var w = pendingWorld; pendingWorld = null; tileWorlds.load(w.name, w.bytes, w.pack, w.uri, w.arrive); }
+            if (pendingWorld) { var w = pendingWorld; pendingWorld = null; tileWorlds.load(w.name, w.bytes, w.pack, w.uri, w.arrive, w.own); }
           }, 1500);
         }]
       };

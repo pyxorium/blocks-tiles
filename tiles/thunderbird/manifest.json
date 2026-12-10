@@ -48,6 +48,9 @@
     "/static/ClassiCube.wasm.bin": {
       "content-type": "application/octet-stream"
     },
+    "/static/builders.bin": {
+      "content-type": "application/octet-stream"
+    },
     "/static/music/ambient-1.ogg.bin": {
       "content-type": "application/octet-stream"
     },
