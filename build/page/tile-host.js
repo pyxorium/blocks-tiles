@@ -1508,7 +1508,14 @@
       statusShown = null;
     }
     function enterGame() {
+      nameGame();
       try { withCString(LOCAL_HOST, function (c) { _Tile_TogetherJoin(c, LOCAL_PORT); }); } catch (e) { console.warn(e); }
+    }
+    // the session's world named in the game (stage 4 finding: a level from a server leaves the game's world nameless, so
+    // Save level's box came up blank): the file name a save in the session gets (saveWorld's), '' when leaving
+    function nameGame() {
+      var base = S ? safeWorldPath(S.name).slice(5).replace(/\.cw$/i, '') : '';
+      try { withCString(base, function (c) { _Tile_TogetherSetName(c); }); } catch (e) { console.warn(e); }
     }
     function askAgain() {
       if (++me.tries > TRIES) { giveUp('nobody sent the world'); return; }
@@ -1536,6 +1543,7 @@
       Object.keys(others).forEach(removeOther);
       batch = {}; pending = {}; outstanding = []; buffered = []; snaps = []; model = null;
       if (!wasInGame) { if (server) { server.close(); server = null; } return; }
+      try { withCString('', function (c) { _Tile_TogetherSetName(c); }); } catch (e) { }
       try { _Tile_TogetherLeave(); } catch (e) { console.warn(e); }
       if (server) { server.close(); server = null; }
       var name = safeWorldPath((w && w.name) || lastWorldName || 'Building together');
@@ -1624,6 +1632,7 @@
       if (!S.trip || data.uri !== S.trip.uri) return;
       var arrive = S.trip.arrive, name = S.trip.to;
       S.w = n; S.name = name; S.uri = data.uri; S.trip = null; S.offers = {}; snaps = [];
+      if (me.status === 'in') nameGame();
       statusShown = null;
       if (me.status === 'joining') { giveUp('the session went to another world'); return; }
       if (me.status !== 'in') return;

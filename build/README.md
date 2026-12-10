@@ -32,6 +32,12 @@ What the patch changes (every change is marked "Block sandbox tile" or "Thunderb
   world's address; `session-state { in }` to the host when a copy goes into a session or comes out; `save-world` in a
   session saves the session's world through the page (the game's world there has no name of its own); and a fix found by
   Raku's room check: no movement message while a gateway trip's level loads (the page threw on a missing position).
+- Building together, stage 4 (Dec 9; a finding from the owner's local check in Raku): **in a session, Save level's box
+  came up blank** (a level from a server leaves the game's world without a name, so the player had to type one). The patch
+  adds `Tile_TogetherSetName(name)` in `Tile_Web.c`: each level that arrives while in a session takes that name (World.Name,
+  what Save level's box shows); the page names the session's world as `saveWorld` names its file, on joining and after a
+  gateway trip, and clears it on leaving. Test export `Tile_TestWorldName`. `check_together.py`: three new checks (parts 2
+  and 3) and the breakage `no-name`; they fail on the stage 3 page.
 - Building together, stage 2 (`CC_TILE_TOGETHER`, BT20 to BT23; owner, Dec 9: the mockup approved as drawn): **the session's
   controls, drawn by the game from what the page says** (`Module.tileTogether`, `page/tile-host.js`). `Menus.c`: in a room,
   one wide button under the pause menu's six (the six a row higher, where Mandala Blocks has its row; its words from the

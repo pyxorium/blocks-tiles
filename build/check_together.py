@@ -76,6 +76,8 @@ BREAKS = {
     'no-save-uri': ('tile-host.js', "        if (u) m.uri = u;\n", ""),
     # session-state never told to the host ("Open a world..." never greys)
     'no-state': ('tile-host.js', "      post('session-state', { in: on });", ""),
+    # the session's world not named in the game (stage 4: Save level's box came up blank in a session)
+    'no-name': ('tile-host.js', "try { withCString(base, function (c) { _Tile_TogetherSetName(c); }); }", "try { }"),
 }
 
 results = []
@@ -289,6 +291,10 @@ def facing(f, target):   # the game's own direction (Vec3_GetDirVector: x = sin(
     p = player(f); yaw = math.radians(p[3])
     dx, dz = target[0] - p[0], target[2] - p[2]; d = math.hypot(dx, dz) or 1
     return (math.sin(yaw) * dx - math.cos(yaw) * dz) / d, d
+def game_name(f): return cstr(f, '_Tile_TestWorldName()')   # what Save level's box shows (stage 4)
+def session_file(f):   # the session's world as saveWorld names its file: safeWorldPath(S.name) without maps/ and .cw
+    n = re.sub(r'[^A-Za-z0-9 _.-]', '_', st(f)['session']['name'] or 'world.cw')
+    return re.sub(r'\.cw$', '', n, flags=re.I)
 def has_line(f, line, n=8): return any(l == line for l in chat_lines(f, n))
 
 def run2(pg, D):
@@ -433,6 +439,8 @@ def run2(pg, D):
     log = pg.evaluate('roomLog')[n0:]
     tr = [r for r in log if r['t'] == 'trip']; go = [r for r in log if r['t'] == 'go']
     ok(tag + 'S2 the trip went about 5 s after the warning', tr and go and go[0]['at'] - tr[0]['at'] >= 4500, [(r['t'], r['at']) for r in tr + go])
+    ok(tag + "S2 after the trip, Save level's box holds the new world's name in both games (stage 4)",
+       wait(lambda: game_name(a) == game_name(b) == 'Two gates', 5), (game_name(a), game_name(b)))
     ok(tag + 'S2 each copy asked its own host for the world', len(blocks_up(pg, 0, 'world-fetch')) == 1 and len(blocks_up(pg, 1, 'world-fetch')) == 1)
     arr = g1['arrive']['pos']
     near = lambda f: math.hypot(player(f)[0] - arr[0], player(f)[2] - arr[2]) < 0.75
@@ -475,6 +483,8 @@ def run3(pg, D):
     ok(tag + 'S3 Sam starts: the session carries the world\'s address', wait(lambda: in_session(a), 40) and st(a)['session']['uri'] == cove, st(a)['session'])
     wait(lambda: b.evaluate('__blocksTogether.join()') or st(b)['status'] != 'alone', 10)
     ok(tag + 'S3 Robin joins', wait(lambda: in_session(b), 60 + D / 10))
+    ok(tag + "S3 in a session, Save level's box holds the session's world in both games, not blank (stage 4)",
+       wait(lambda: game_name(a) == game_name(b) == session_file(a) != '', 5), (game_name(a), game_name(b), session_file(a)))
     ok(tag + 'S3 session-state: in, told to each host', wait(lambda: [m['in'] for m in blocks_up(pg, 0, 'session-state')] == [False, True]
        and [m['in'] for m in blocks_up(pg, 1, 'session-state')][-1:] == [True], 5), (blocks_up(pg, 0, 'session-state'), blocks_up(pg, 1, 'session-state')))
     # the owner saves in place: everyone hears
@@ -501,6 +511,8 @@ def run3(pg, D):
        wait(lambda: len(blocks_up(pg, 0, 'world-saved')) > n1, 10) and not blocks_up(pg, 0, 'world-save-failed'), blocks_up(pg, 0, 'world-save-failed'))
     # out again
     b.evaluate('__blocksTogether.leave()')
+    ok(tag + "S3 the game's own save in a session works (Tile_SaveWorld, as Save level's screen saves)",
+       a.evaluate('_Tile_SaveWorld()') == 0)
     ok(tag + 'S3 session-state: out again after Leave', wait(lambda: [m['in'] for m in blocks_up(pg, 1, 'session-state')][-1:] == [False], 10))
 
 def run_cap(pg, D):

@@ -1825,10 +1825,10 @@ index eeb7d0570..d0170a6ba 100644
  	Widget_Layout(&s->thumbstick);
 diff --git a/src/webclient/Tile_Web.c b/src/webclient/Tile_Web.c
 new file mode 100644
-index 000000000..d834ebd2a
+index 000000000..d78301ab9
 --- /dev/null
 +++ b/src/webclient/Tile_Web.c
-@@ -0,0 +1,1133 @@
+@@ -0,0 +1,1157 @@
 +/* Block sandbox tile: the C half of the "worlds as plain bytes" connection point.
 +   The page writes a world file into the in-memory filesystem, then calls this to load it.
 +   Not part of upstream ClassiCube. */
@@ -2835,6 +2835,30 @@ index 000000000..d834ebd2a
 +/* after this the game has no world: the page opens one (Tile_LoadWorld) */
 +EMSCRIPTEN_KEEPALIVE void Tile_TogetherLeave(void) { Tile_ServerToSingle(); }
 +EMSCRIPTEN_KEEPALIVE int  Tile_TogetherState(void) { return Server.IsSinglePlayer ? 0 : 1; }
++/* The session world's name (stage 4 finding, Dec 9): a level from a server leaves the game's world nameless, so Save
++   level's box came up blank and save-world failed. The page names the session's world; each level that arrives while
++   in a session takes the name (empty: nothing given). */
++static cc_string togName; static char togNameBuffer[STRING_SIZE]; static cc_bool togNameHooked;
++static void Tile_TogetherNameLoaded(void* obj) {
++	if (Server.IsSinglePlayer || !togName.length) return;
++	String_Copy(&World.Name, &togName);
++}
++EMSCRIPTEN_KEEPALIVE void Tile_TogetherSetName(const char* name) {
++	if (!togNameHooked) {
++		String_InitArray(togName, togNameBuffer);
++		Event_Register_(&WorldEvents.MapLoaded, NULL, Tile_TogetherNameLoaded);
++		togNameHooked = true;
++	}
++	togName.length = 0;
++	String_AppendUtf8(&togName, name, String_Length(name));
++	if (!Server.IsSinglePlayer && World.Loaded && togName.length) String_Copy(&World.Name, &togName);
++}
++/* For the checks: the game's world name (what Save level's box shows). */
++EMSCRIPTEN_KEEPALIVE const char* Tile_TestWorldName(void) {
++	static char buffer[STRING_SIZE + 1]; int n;
++	n = String_CopyToRaw(buffer, STRING_SIZE, &World.Name); buffer[n] = '\0';
++	return buffer;
++}
 +
 +/* For the checks (check_together.py): place or break a block as the player's click does (the server hears it), say a
 +   line in chat as the chat box does, and where another player is (which 0..4: x, y, z, yaw, pitch; NaN if absent). */
