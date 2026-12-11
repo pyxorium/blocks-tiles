@@ -1,6 +1,6 @@
 diff --git a/misc/makefiles/webtile-roll.mk b/misc/makefiles/webtile-roll.mk
 new file mode 100644
-index 000000000..348735989
+index 000000000..90a3486c3
 --- /dev/null
 +++ b/misc/makefiles/webtile-roll.mk
 @@ -0,0 +1,22 @@
@@ -8,7 +8,7 @@ index 000000000..348735989
 +BUILD_DIR	:= build/webtile-roll
 +TARGET 		:= ClassiCube-roll
 +
-+CFLAGS	:= -DCC_TILE_SYSFONT -DCC_TILE_ABOUT -DCC_TILE_INPUT -DCC_TILE_MUSIC -DCC_TILE_WORLDS -DCC_TILE_BLOCKS -DCC_TILE_PACKS -DCC_TILE_PORTALS -DCC_TILE_ROLL
++CFLAGS	:= -DCC_TILE_SYSFONT -DCC_TILE_ABOUT -DCC_TILE_INPUT -DCC_TILE_MUSIC -DCC_TILE_WORLDS -DCC_TILE_BLOCKS -DCC_TILE_PACKS -DCC_TILE_PORTALS -DCC_TILE_TOGETHER -DCC_TILE_ROLL
 +LDFLAGS	:= -O2 -s WASM=1 -s NO_EXIT_RUNTIME=1 -s ABORTING_MALLOC=0 -s ALLOW_MEMORY_GROWTH=1 -s ENVIRONMENT=web -s TOTAL_STACK=256Kb
 +LIBS 	:= --js-library src/webclient/interop_web.js
 +include misc/makefiles/common_config.mk
@@ -283,15 +283,21 @@ index c9a2d294c..399c5bf80 100644
  
  void MiscOptionsScreen_Show(void) {
 diff --git a/src/Menus.c b/src/Menus.c
-index eca96b04f..ebf398c02 100644
+index eca96b04f..8d878e68e 100644
 --- a/src/Menus.c
 +++ b/src/Menus.c
-@@ -512,7 +512,969 @@ static void PauseScreenBase_AddWidgets(struct PauseScreen* s, int width) {
+@@ -512,7 +512,996 @@ static void PauseScreenBase_AddWidgets(struct PauseScreen* s, int width) {
  /*########################################################################################################################*
  *-------------------------------------------------------PauseScreen-------------------------------------------------------*
  *#########################################################################################################################*/
 +#ifdef CC_TILE_ROLL
++#ifdef CC_TILE_TOGETHER
++static struct Widget* pause_widgets[1 + 6 + 2 + 2 + 1];
++static struct ButtonWidget pause_together;   /* Mandala Blocks tile, building together (MT2): the wide button under the new row */
++static cc_bool pause_hasTogether;
++#else
 +static struct Widget* pause_widgets[1 + 6 + 2 + 2];
++#endif
 +static struct ButtonWidget pause_newWorld, pause_above;   /* Mandala Blocks tile: "New world..." and "View from above..." */
 +#elif defined CC_TILE_TOGETHER
 +static struct Widget* pause_widgets[1 + 6 + 2 + 1];
@@ -313,6 +319,9 @@ index eca96b04f..ebf398c02 100644
 +extern int  Tile_RollCount(void);
 +extern int  Tile_RollVersion(void);
 +extern int  Tile_RollBusy(void);
++#ifdef CC_TILE_TOGETHER
++extern int  Tile_RollBlocked(void);   /* building together (MT3): 1 in a session */
++#endif
 +extern void Tile_RollDo(int what, int arg);
 +extern void Tile_RollSeed(const char* text);
 +extern void Tile_RollEnter(void);
@@ -332,7 +341,8 @@ index eca96b04f..ebf398c02 100644
 +extern void Tile_OverviewZoom(float factor);
 +extern void Tile_OverviewHold(int on);
 +#define GRAB_DEG_PER_UNIT  0.30f   /* degrees per layout unit dragged */
-+#define GRAB_PAD_DEG       1.20f   /* degrees per unit of the right stick's movement (about 70 a second at full tilt) */
++#define GRAB_PAD_DEG       0.77f   /* degrees per unit of the right stick's movement: a gentle push (0.15) turns about */
++                                   /* 45 a second (1.20 until building together's round turned it about 70: owner, MT7) */
 +#define GRAB_WHEEL_ZOOM    0.88f   /* one notch of the wheel: the distance times this (in) or over it (out) */
 +static struct Grab { int count, ids[2], x[2], y[2]; float dist; } grab;
 +static float Grab_Scale(void) { return DisplayInfo.ScaleX > 0 ? DisplayInfo.ScaleX : 1.0f; }
@@ -341,11 +351,24 @@ index eca96b04f..ebf398c02 100644
 +	return Math_SqrtF(dx * dx + dy * dy);
 +}
 +static void Grab_Reset(void) { grab.count = 0; Tile_OverviewHold(0); }
++/* Building together's round (MT7, Dec 10): when the tile loses focus, ClassiCube forgets every touch without lifting
++   it (Input_Clear), so the grab forgets them too. Before, a finger it still held never lifted: the view stayed held
++   (no slow turn) and the next touch in that finger's place carried on from where the old finger was last seen, so a
++   tap after a pinch could turn the view far and snap its tilt to a limit (seen on the Android, Mandala Blocks stage 5). */
++static void Grab_FocusChanged(void* obj) { if (!Window_Main.Focused) Grab_Reset(); }
++void Tile_GrabInit(void) { Event_Register_(&WindowEvents.FocusChanged, NULL, Grab_FocusChanged); }
 +/* a press: on a button it is the button's; anywhere else (a text line too) it takes hold of the view */
 +static int Grab_PointerDown(void* screen, int id, int x, int y) {
 +	struct Screen* s = (struct Screen*)screen;
 +	int i = Screen_DoPointerDown(screen, id, x, y);
 +	if (i >= 0 && (s->widgets[i]->flags & WIDGET_FLAG_SELECTABLE)) return TOUCH_TYPE_GUI;
++	for (i = 0; i < grab.count; i++) {
++		if (grab.ids[i] != id) continue;
++		grab.x[i] = x; grab.y[i] = y;   /* a press for a pointer still held (it never lifted): afresh from here (MT7) */
++		if (grab.count == 2) grab.dist = Grab_Dist();
++		Tile_OverviewHold(1);
++		return TOUCH_TYPE_GUI;
++	}
 +	if (grab.count < 2) {
 +		grab.ids[grab.count] = id; grab.x[grab.count] = x; grab.y[grab.count] = y; grab.count++;
 +		if (grab.count == 2) grab.dist = Grab_Dist();
@@ -460,6 +483,7 @@ index eca96b04f..ebf398c02 100644
 +	struct Widget* want;
 +	if (!hor || (cur != a && cur != b)) return false;
 +	want = cur == a ? b : a;
++	if (want->flags & WIDGET_FLAG_DISABLED) return true;   /* greyed (New world in a session, MT3): stay */
 +	for (i = 0; i < s->numWidgets; i++) {
 +		if (s->widgets[i] != want) continue;
 +		Menu_SelectWidget(s, i);
@@ -799,6 +823,9 @@ index eca96b04f..ebf398c02 100644
 +	return 0;
 +}
 +static void Pause_NewWorld(void* a, void* b) {
++#ifdef CC_TILE_TOGETHER
++	if (Tile_RollBlocked()) return;   /* greyed in a session (MT3) */
++#endif
 +	Tile_RollEnter();
 +	Gui_Remove((struct Screen*)&PauseScreen);
 +}
@@ -1256,7 +1283,7 @@ index eca96b04f..ebf398c02 100644
  
  static void PauseScreen_CheckHacksAllowed(void* screen) {
  	struct PauseScreen* s = (struct PauseScreen*)screen;
-@@ -528,13 +1490,98 @@ static void PauseScreen_ContextRecreated(void* screen) {
+@@ -528,13 +1517,131 @@ static void PauseScreen_ContextRecreated(void* screen) {
  	struct FontDesc titleFont;
  	PauseScreenBase_ContextRecreated(s, &titleFont);
  
@@ -1270,7 +1297,7 @@ index eca96b04f..ebf398c02 100644
 +#else
  	ButtonWidget_SetConst(&s->quit, "Quit game", &titleFont);
 +#endif
-+#if defined CC_TILE_TOGETHER && !defined CC_TILE_ROLL
++#ifdef CC_TILE_TOGETHER
 +	if (pause_hasTogether) {
 +		cc_string str; char raw[STRING_SIZE];
 +		String_InitArray(str, raw);
@@ -1291,6 +1318,21 @@ index eca96b04f..ebf398c02 100644
 +		int i;
 +#ifdef CC_TILE_ROLL
 +		/* Mandala Blocks tile: the six in the column, then "New world..." and "View from above..." side by side */
++#ifdef CC_TILE_TOGETHER
++		/* building together (MT2): in a room, the wide button under that row; the rows 41 apart, so a box 440 high holds them */
++		if (pause_hasTogether) {
++			for (i = 0; i < s->descsCount; i++) {
++				Widget_SetLocation(&s->btns[i], ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -158 + i * 41);
++			}
++			Widget_SetLocation(&pause_newWorld, ANCHOR_CENTRE, ANCHOR_CENTRE, -160, -158 + s->descsCount * 41);
++			Widget_SetLocation(&pause_above,    ANCHOR_CENTRE, ANCHOR_CENTRE,  160, -158 + s->descsCount * 41);
++			Widget_SetLocation(&pause_together, ANCHOR_CENTRE, ANCHOR_CENTRE,    0, -158 + (s->descsCount + 1) * 41);
++			Menu_LayoutBack(&s->back);
++			Widget_SetLocation(&s->quit,  ANCHOR_MAX,    ANCHOR_MIN,    5,    5);
++			Widget_SetLocation(&s->title, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -200);
++			return;
++		}
++#endif
 +		for (i = 0; i < s->descsCount; i++) {
 +			Widget_SetLocation(&s->btns[i], ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -135 + i * 42);
 +		}
@@ -1325,6 +1367,24 @@ index eca96b04f..ebf398c02 100644
 +#endif
 +#ifdef CC_TILE_ROLL
 +	/* Mandala Blocks tile: the six a row higher, "New world..." and "View from above..." under them */
++#ifdef CC_TILE_TOGETHER
++	/* building together (MT2): in a room, the wide button under that row, above Back to game: the five rows a little
++	   higher again, 50 apart, or 45 in a box under 440 high (640 x 360) so Back to game stays clear */
++	if (pause_hasTogether) {
++		int i, step = (Window_Main.Height / DisplayInfo.ScaleY < 440) ? 45 : 50;
++		int top = -(5 * step) / 2;
++		for (i = 0; i < s->descsCount; i++) {
++			Widget_SetLocation(&s->btns[i], ANCHOR_CENTRE, ANCHOR_CENTRE, s->descs[i].x, top + ((s->descs[i].y + 50) / 50) * step);
++		}
++		Widget_SetLocation(&pause_newWorld, ANCHOR_CENTRE, ANCHOR_CENTRE, -160, top + 3 * step);
++		Widget_SetLocation(&pause_above,    ANCHOR_CENTRE, ANCHOR_CENTRE,  160, top + 3 * step);
++		Widget_SetLocation(&pause_together, ANCHOR_CENTRE, ANCHOR_CENTRE,    0, top + 4 * step);
++		Menu_LayoutBack(&s->back);
++		Widget_SetLocation(&s->quit,  ANCHOR_MAX,    ANCHOR_MAX,    5,    5);
++		Widget_SetLocation(&s->title, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, top - 45);
++		return;
++	}
++#endif
 +	{
 +		int i;
 +		for (i = 0; i < s->descsCount; i++) {
@@ -1355,7 +1415,7 @@ index eca96b04f..ebf398c02 100644
  	Menu_LayoutButtons(s->btns, s->descs, s->descsCount);
  	Menu_LayoutBack(&s->back);
  	Widget_SetLocation(&s->quit,  ANCHOR_MAX,    ANCHOR_MAX,    5,    5);
-@@ -561,7 +1608,41 @@ static void PauseScreen_Init(void* screen) {
+@@ -561,7 +1668,60 @@ static void PauseScreen_Init(void* screen) {
  	s->descs      = descs;
  	s->descsCount = Array_Elems(descs);
  	PauseScreenBase_AddWidgets(s, 300);
@@ -1374,6 +1434,25 @@ index eca96b04f..ebf398c02 100644
 +		s->widgets[1 + s->descsCount]     = nw;
 +		s->widgets[1 + s->descsCount + 1] = ab;
 +	}
++#ifdef CC_TILE_TOGETHER
++	/* building together (MT2): in a room, the wide button under the new row (its words from the page); outside a room
++	   there is none and the menu is version 2's. Stepping order: title, the six, the new row, the button, Back to game,
++	   About. */
++	{
++		cc_string str; char raw[STRING_SIZE];
++		String_InitArray(str, raw);
++		pause_hasTogether = Tile_TogetherLabel(&str) > 0;
++	}
++	if (pause_hasTogether) {
++		int i, n;
++		ButtonWidget_Add(s, &pause_together, 400, Pause_Together);
++		n = s->numWidgets;
++		for (i = n - 1; i > 1 + s->descsCount + 2; i--) s->widgets[i] = s->widgets[i - 1];
++		s->widgets[1 + s->descsCount + 2] = (struct Widget*)&pause_together;
++	}
++	/* MT3: New world greyed in a session (rolling would replace everyone's world); View from above stays, for each alone */
++	Widget_SetDisabled(&pause_newWorld, Tile_RollBlocked());
++#endif
 +	s->selectedI = -1;   /* opens with nothing highlighted, so stepping always starts from the top */
 +#elif defined CC_TILE_TOGETHER
 +	/* building together (BT20): in a room, the wide button under the six (its words from the page); outside a room
@@ -1397,7 +1476,7 @@ index eca96b04f..ebf398c02 100644
  	s->maxVertices = Screen_CalcDefaultMaxVertices(s);
  
  	if (Server.IsSinglePlayer) return;
-@@ -569,6 +1650,21 @@ static void PauseScreen_Init(void* screen) {
+@@ -569,6 +1729,21 @@ static void PauseScreen_Init(void* screen) {
  	s->btns[4].flags = WIDGET_FLAG_DISABLED;
  }
  
@@ -1419,7 +1498,7 @@ index eca96b04f..ebf398c02 100644
  static void PauseScreen_Free(void* screen) {
  	Event_Unregister_(&UserEvents.HackPermsChanged, screen, PauseScreen_CheckHacksAllowed);
  }
-@@ -576,10 +1672,18 @@ static void PauseScreen_Free(void* screen) {
+@@ -576,10 +1751,18 @@ static void PauseScreen_Free(void* screen) {
  static const struct ScreenVTABLE PauseScreen_VTABLE = {
  	PauseScreen_Init,   Screen_NullUpdate, PauseScreen_Free, 
  	MenuScreen_Render2, Screen_BuildMesh,
@@ -1438,7 +1517,7 @@ index eca96b04f..ebf398c02 100644
  };
  void PauseScreen_Show(void) {
  	struct PauseScreen* s = &PauseScreen;
-@@ -1326,13 +2430,24 @@ void ClassicGenScreen_Show(void) {
+@@ -1326,13 +2509,24 @@ void ClassicGenScreen_Show(void) {
  /*########################################################################################################################*
  *----------------------------------------------------SaveLevelScreen------------------------------------------------------*
  *#########################################################################################################################*/
@@ -1463,7 +1542,7 @@ index eca96b04f..ebf398c02 100644
  } SaveLevelScreen;
  
  static void SaveLevelScreen_UpdateSave(struct SaveLevelScreen* s) {
-@@ -1387,6 +2502,41 @@ static cc_result DoSaveMap(const cc_string* path, struct GZipState* state) {
+@@ -1387,6 +2581,41 @@ static cc_result DoSaveMap(const cc_string* path, struct GZipState* state) {
  	return 0;
  }
  
@@ -1505,7 +1584,7 @@ index eca96b04f..ebf398c02 100644
  static cc_result SaveLevelScreen_SaveMap(const cc_string* path) {
  	struct GZipState* state;
  	cc_result res;
-@@ -1432,13 +2582,21 @@ static void SaveLevelScreen_Save(void* screen, void* widget) {
+@@ -1432,13 +2661,21 @@ static void SaveLevelScreen_Save(void* screen, void* widget) {
  	if ((res = SaveLevelScreen_SaveMap(&path))) return;
  
  	Chat_Add1("&eSaved map to: %s", &path);
@@ -1527,7 +1606,7 @@ index eca96b04f..ebf398c02 100644
  		CPE_SendNotifyAction(NOTIFY_ACTION_LEVEL_SAVED, 0);
  	}
  }
-@@ -1513,6 +2671,11 @@ static void SaveLevelScreen_ContextRecreated(void* screen) {
+@@ -1513,6 +2750,11 @@ static void SaveLevelScreen_ContextRecreated(void* screen) {
  #else
  	ButtonWidget_SetConst(&s->file,   "Save file...", &s->titleFont);
  #endif
@@ -1539,7 +1618,7 @@ index eca96b04f..ebf398c02 100644
  }
  
  static void SaveLevelScreen_Update(void* screen, float delta) {
-@@ -1524,7 +2687,13 @@ static void SaveLevelScreen_Layout(void* screen) {
+@@ -1524,7 +2766,13 @@ static void SaveLevelScreen_Layout(void* screen) {
  	struct SaveLevelScreen* s = (struct SaveLevelScreen*)screen;
  	Widget_SetLocation(&s->input, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -30);
  	Widget_SetLocation(&s->save,  ANCHOR_CENTRE, ANCHOR_CENTRE, 0,  20);
@@ -1553,7 +1632,7 @@ index eca96b04f..ebf398c02 100644
  
  	Widget_SetLocation(&s->file, ANCHOR_CENTRE, ANCHOR_MAX, 0, 70);
  	Menu_LayoutBack(&s->cancel);
-@@ -1547,6 +2716,10 @@ static void SaveLevelScreen_Init(void* screen) {
+@@ -1547,6 +2795,10 @@ static void SaveLevelScreen_Init(void* screen) {
  	Menu_SelectWidget((struct Screen*)s, 3); /* s->input */
  
  	TextWidget_Add(s, &s->desc);
@@ -1564,7 +1643,7 @@ index eca96b04f..ebf398c02 100644
  	s->input.onscreenPlaceholder = "Map name";
  	s->input.base.OnTextChanged  = SaveLevelScreen_OnInputTextChanged;
  
-@@ -1582,6 +2755,9 @@ static void TexturePackScreen_EntryClick(void* screen, void* widget) {
+@@ -1582,6 +2834,9 @@ static void TexturePackScreen_EntryClick(void* screen, void* widget) {
  	TexturePack_SetDefault(&file);
  	TexturePack_Url.length = 0;
  	res = TexturePack_ExtractCurrent(true);
@@ -1574,7 +1653,7 @@ index eca96b04f..ebf398c02 100644
  
  	CPE_SendNotifyAction(NOTIFY_ACTION_TEXTURE_PACK_CHANGED, NOTIFY_ACTION_VALUE__TEXTURE_CHANGE_FROM_USER);
  
-@@ -1599,10 +2775,24 @@ static void TexturePackScreen_FilterFiles(const cc_string* path, void* obj, int
+@@ -1599,10 +2854,24 @@ static void TexturePackScreen_FilterFiles(const cc_string* path, void* obj, int
  		Directory_Enum(path, obj, TexturePackScreen_FilterFiles);
  	} else if (String_CaselessEnds(path, &zip)) {
  		Utils_UNSAFE_TrimFirstDirectory(&relPath);
@@ -1599,7 +1678,7 @@ index eca96b04f..ebf398c02 100644
  static void TexturePackScreen_LoadEntries(struct ListScreen* s) {
  	static const cc_string path = String_FromConst("texpacks");
  	Directory_Enum(&path, &s->entries, TexturePackScreen_FilterFiles);
-@@ -1616,6 +2806,9 @@ static void TexturePackScreen_UploadCallback(const cc_string* path) {
+@@ -1616,6 +2885,9 @@ static void TexturePackScreen_UploadCallback(const cc_string* path) {
  
  	ListScreen_Reload(&ListScreen);
  	TexturePack_SetDefault(&relPath);
@@ -1609,7 +1688,7 @@ index eca96b04f..ebf398c02 100644
  #else
  	String_Copy(&TexturePack_Path, path);
  #endif
-@@ -1650,6 +2843,9 @@ void TexturePackScreen_Show(void) {
+@@ -1650,6 +2922,9 @@ void TexturePackScreen_Show(void) {
  	s->EntryClick  = TexturePackScreen_EntryClick;
  	s->DoneClick   = Menu_SwitchPause;
  	s->UpdateEntry = ListScreen_UpdateEntry;
@@ -1825,10 +1904,10 @@ index eeb7d0570..d0170a6ba 100644
  	Widget_Layout(&s->thumbstick);
 diff --git a/src/webclient/Tile_Web.c b/src/webclient/Tile_Web.c
 new file mode 100644
-index 000000000..d78301ab9
+index 000000000..5b9c15ce2
 --- /dev/null
 +++ b/src/webclient/Tile_Web.c
-@@ -0,0 +1,1157 @@
+@@ -0,0 +1,1166 @@
 +/* Block sandbox tile: the C half of the "worlds as plain bytes" connection point.
 +   The page writes a world file into the in-memory filesystem, then calls this to load it.
 +   Not part of upstream ClassiCube. */
@@ -2678,6 +2757,13 @@ index 000000000..d78301ab9
 +int  Tile_RollCount(void)   { return tile_js_roll_count(); }
 +int  Tile_RollVersion(void) { return tile_js_roll_version(); }
 +int  Tile_RollBusy(void)    { return tile_js_roll_busy(); }
++#ifdef CC_TILE_TOGETHER
++/* building together (MT3): 1 while in a session, when New world rests (Module.tileRoll.blocked(), the page's) */
++EM_JS(int, tile_js_roll_blocked, (void), {
++	try { return Module.tileRoll && Module.tileRoll.blocked && Module.tileRoll.blocked() ? 1 : 0; } catch (e) { return 0; }
++});
++int  Tile_RollBlocked(void) { return tile_js_roll_blocked(); }
++#endif
 +void Tile_RollDo(int what, int arg) { tile_js_roll_do(what, arg); }
 +void Tile_RollSeed(const char* text) { tile_js_roll_seed(text); }
 +
@@ -2812,8 +2898,10 @@ index 000000000..d78301ab9
 +	}
 +	Tile_RollDo(7, 0);
 +}
++extern void Tile_GrabInit(void);   /* Menus.c: the grab forgets its fingers when the tile loses focus (MT7) */
 +void Tile_RollInit(void) {
 +	Event_Register_(&WorldEvents.MapLoaded, NULL, Roll_MapLoaded);
++	Tile_GrabInit();
 +}
 +#endif
 +

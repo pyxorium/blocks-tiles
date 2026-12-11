@@ -7,6 +7,15 @@ A phone-sized Chromium (390 x 844, touch, mobile) opens a tall page with the til
 frame is in view, waits for the game, then swipes on the game with real touches (CDP Input.dispatchTouchEvent: up,
 down, sideways, and a two-finger pinch). Checked: the page scrolls when the swipe starts outside the frame (so the
 check can see a scroll at all); swipes and a pinch on the game neither scroll nor zoom the page; the page's CSS says what it should.
+
+Mandala Blocks only (building together's round, stage 2, MT7): **the tap after a pinch.** On the Android (Mandala Blocks
+stage 5) a single tap after a pinch snapped the view from above straight down. The cause found: when the tile loses
+focus, ClassiCube forgets every touch without lifting it (Input_Clear), so the grab kept a finger that never lifted: the
+view stayed held, and the next touch in that finger's place carried on from where the old finger was last seen. Here an
+Android phone's browser (its user agent, so the game is in touch mode), touches made in the page (so which finger lifts
+is exact), the view from above on the start: a pinch, both fingers up, a tap (the plain case); a pinch, the second finger
+up, the tile losing focus, the first finger up, a tap (the case that snapped); the view let go after each. Version 2's
+game fails the second (the view turned about 150 degrees and tilted to a limit, and stayed held).
 Usage: python3 -I check_touch_scroll.py TILE_FOLDER [TILE_FOLDER ...]   (e.g. ../tiles/mandala; each checked in turn)
 """
 import http.server, json, os, sys, threading, time
@@ -44,6 +53,54 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 srv = http.server.ThreadingHTTPServer(('127.0.0.1', 5251), Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+ANDROID = 'Mozilla/5.0 (Linux; Android 14; SM-S911B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36'
+def pinch_then_tap(b, tag):
+    ctx = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=3, is_mobile=True, has_touch=True, user_agent=ANDROID)
+    pg = ctx.new_page(); pg.goto('http://127.0.0.1:5251/post.html')
+    pg.evaluate("document.getElementById('t').scrollIntoView({ block: 'center' })")
+    frame = next(f for f in pg.frames if f.url.endswith('/tile/index.html'))
+    for _ in range(120):
+        try:
+            if frame.evaluate('!!(window.Module && Module.calledRun && Module.tileRoll && Module._Tile_TestRoll(1) === 1)'): break
+        except Exception: pass
+        pg.wait_for_timeout(500)
+    pg.wait_for_timeout(2000)
+    V = lambda: frame.evaluate('[7, 8, 10].map(function (i) { return Module._Tile_TestRoll(i); })')   # turn, tilt (x100), held
+    frame.evaluate("""0, window.__touch = function (kind, changed, down) {
+      var c = document.getElementById('canvas');
+      var T = function (p) { return new Touch({ identifier: p[0], target: c, clientX: p[1], clientY: p[2], pageX: p[1], pageY: p[2], screenX: p[1], screenY: p[2] }); };
+      c.dispatchEvent(new TouchEvent(kind, { bubbles: true, cancelable: true, changedTouches: changed.map(T), touches: down.map(T), targetTouches: down.map(T) }));
+    }, 0""")
+    def touch(kind, changed, down):
+        frame.evaluate('([k, c, d]) => __touch(k, c, d)', [kind, changed, down]); pg.wait_for_timeout(60)
+    ids = [10]
+    def pinch(lift):   # two fingers on empty space in the middle of the box, apart; then lifted as `lift` says
+        ids[0] += 2; a, c = ids[0], ids[0] + 1
+        touch('touchstart', [[a, 160, 110]], [[a, 160, 110]])
+        touch('touchstart', [[c, 230, 110]], [[a, 160, 110], [c, 230, 110]])
+        f0, f1 = [a, 160, 110], [c, 230, 110]
+        for i in range(6):
+            f0, f1 = [a, 160 - 8 * (i + 1), 110 + i], [c, 230 + 8 * (i + 1), 110 - i]
+            touch('touchmove', [f0, f1], [f0, f1])
+        if lift == 'both': touch('touchend', [f0, f1], [])
+        else:   # the second finger up, the tile losing focus (ClassiCube forgets its touches), the first finger up
+            touch('touchend', [f1], [f0])
+            frame.evaluate("window.dispatchEvent(new FocusEvent('blur'))"); pg.wait_for_timeout(100)
+            touch('touchend', [f0], [])
+        pg.wait_for_timeout(400)
+    def tap():   # one finger, high on the left, away from the start's buttons (lower down)
+        ids[0] += 1
+        touch('touchstart', [[ids[0], 60, 40]], [[ids[0], 60, 40]]); touch('touchend', [[ids[0], 60, 40]], [])
+        pg.wait_for_timeout(600)
+    for lift, what in (('both', 'a pinch, both fingers up'), ('blur', 'a pinch, one finger up, the tile losing focus, the other up')):
+        pinch(lift); v0 = V()
+        ok(f'{tag}: {what}: the view let go', v0[2] == 0, v0)
+        tap(); v1 = V()
+        turned = abs(((v1[0] - v0[0]) / 100 + 180) % 360 - 180)
+        ok(f'{tag}: {what}, then a tap: the view neither turns nor tilts (MT7)', turned < 2 and abs(v1[1] - v0[1]) < 200 and v1[2] == 0, (v0, v1))
+    ok(f'{tag}: still on the start (the taps were on empty space)', frame.evaluate('Module._Tile_TestRoll(1)') == 1)
+    ctx.close()
 
 ARGS = ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']
 with sync_playwright() as p:
@@ -111,6 +168,7 @@ with sync_playwright() as p:
         ok(f'{tag}: the page says touch-action none (html, body, canvas) and overscroll-behavior none (html, body)',
            css['html'] == ['none', 'none'] and css['body'] == ['none', 'none'] and css['canvas'] == 'none', json.dumps(css))
         ctx.close()
+        if (tile / 'mandala-gen.js').exists(): pinch_then_tap(b, tag)
     b.close()
 srv.shutdown()
 print(f'\n{sum(results)} of {len(results)} checks pass')

@@ -17,14 +17,28 @@ Nothing here needs to run on Windows unless the tile is rebuilt.
    building together's stage 1 with `CC_TILE_TOGETHER`, for version 8: built without that flag, the game is version 7 byte for
    byte, checked Dec 9)
 5. `make -f misc/makefiles/webtile-roll.mk RELEASE=1` writes `ClassiCube-roll.js` and `ClassiCube-roll.wasm` (Mandala Blocks:
-   the same flags plus `CC_TILE_ROLL`, in its own `build/webtile-roll` folder). Built without the flag, the game is
-   Thunderbird Blocks version 7 byte for byte (checked at stage 3).
+   the same flags plus `CC_TILE_ROLL`, in its own `build/webtile-roll` folder; since its building together round, stage 2,
+   with `CC_TILE_TOGETHER` too, for version 3). Thunderbird Blocks' game from the same patch is still version 8 byte for
+   byte (checked Dec 10).
 
 What the patch changes (every change is marked "Block sandbox tile" or "Thunderbird Blocks tile"):
 - `misc/makefiles/webtile.mk` (new): the tile's build (`-DCC_TILE_SYSFONT -DCC_TILE_ABOUT -DCC_TILE_INPUT -DCC_TILE_MUSIC -DCC_TILE_WORLDS
   -DCC_TILE_BLOCKS -DCC_TILE_PACKS -DCC_TILE_PORTALS -DCC_TILE_TOGETHER`, no `.html`). `misc/makefiles/webtile-roll.mk` (new,
-  Mandala Blocks): the eight flags before `CC_TILE_TOGETHER` with `-DCC_TILE_ROLL` (Mandala Blocks gets building together in a
-  round of its own, BT14; its game is unchanged by stage 1, byte for byte).
+  Mandala Blocks): the same nine flags with `-DCC_TILE_ROLL` (`CC_TILE_TOGETHER` added in Mandala Blocks' building together
+  round, stage 2, Dec 10).
+- Mandala Blocks gets building together, stage 2 (`CC_TILE_ROLL` and `CC_TILE_TOGETHER` together; `claude/mandala-together-notes.md`,
+  MT2, MT3, MT7): `Menus.c`: **in a room, Build together's wide button just below the "New world..." / "View from above..." row,
+  above Back to game** (the five rows 50 apart, or 45 in a box under 440 high so Back to game stays clear; in a narrow, tall
+  box the column's rows 41 apart; stepping order: title, the six, the row, the button, Back to game, About); outside a room
+  the menu is version 2's. **New world greyed in a session** (`Tile_RollBlocked()` in `Tile_Web.c`, from the page's
+  `Module.tileRoll.blocked()`; a click on it does nothing, Left and Right across the row skip it); View from above still
+  opens, for that player alone. The touch "..." screen's button needed nothing new (`TouchUI.c` is shared). **The tap after
+  a pinch** (stage 5's Android finding): when the tile loses focus, ClassiCube forgets every touch without lifting it
+  (`Input_Clear`), so the grab kept a finger that never lifted (the view stayed held; the next touch in that finger's
+  place carried on from where it was last seen and could snap the tilt); now the grab forgets its fingers then too
+  (`Tile_GrabInit`, called from `Tile_RollInit`), and a press for a pointer it still holds starts afresh there. **The
+  right stick slower:** `GRAB_PAD_DEG` 1.20 to 0.77 (a gentle push, 0.15, turns about 45 degrees a second instead of 72;
+  the web build scales the stick by 8, so a full push is much faster than the old comment's "about 70 a second").
 - Building together, stage 3 (Raku and rooms, BT26 and BT27; Dec 9; the page only, the patch unchanged): `world-saved`
   gains `uri` (in a session, the session's world); `world-recorded { uri, title, inPlace }` from the host: a save in place
   of the session's own world becomes the event `{ t: 'saved', w, uri, title }`, a yellow "Sam saved Storybook Cove" in every
@@ -189,9 +203,14 @@ All of these give the same bytes every time.
 Each tile's folder is in `..\tiles\` and holds only that tile's files (appmosphe.re's Publish uploads the whole folder):
 `..\tiles\thunderbird\` (Thunderbird Blocks, published) and `..\tiles\mandala\` (Mandala Blocks, not published yet).
 
-Mandala Blocks (since stage 3; the card and icon since stage 5):
+Mandala Blocks (since stage 3; the card and icon since stage 5; the Builders since building together, version 3):
 
-`python3 make_tile.py ../tiles/mandala --tile mandala --cc CLASSICUBE_DIR --game ClassiCube-roll --mandala-pack MANDALA_PACK_DIR --pack STORYBOOK_PACK_DIR --winter WINTER_PACK_DIR --generator ../mandala/mandala.js --page page-mandala --music MUSIC_DIR --sounds SOUNDS_DIR --card card-mandala/card.png --icon card-mandala/icon.png`
+`python3 make_tile.py ../tiles/mandala --tile mandala --cc CLASSICUBE_DIR --game ClassiCube-roll --mandala-pack MANDALA_PACK_DIR --pack STORYBOOK_PACK_DIR --winter WINTER_PACK_DIR --generator ../mandala/mandala.js --page page-mandala --music MUSIC_DIR --sounds SOUNDS_DIR --card card-mandala/card.png --icon card-mandala/icon.png --builders BUILDERS_DIR`
+
+(Version 3, Dec 10: built from version 2's packs, music and sounds, every file the same as version 2's except the game,
+`tile-host.js`, the manifest (one more file) and the new `static/builders.bin`, the same six Builders as Thunderbird
+Blocks' (MT5). The packs list in the page's `PACKS` fills the game's own scrolling "Change texture pack" list, so a
+pack more needs a line there and its file, no new buttons (MT6).)
 
 (`make_pack.py OUT mandala` makes the Mandala pack. No world file: the page rolls the starting mandala, Rivers, 8 points,
 Desert stone, seed 4422, as the tile opens. `card-mandala\`: the card (1280 x 720, wrapped in `screenshot.svg`), the icon
@@ -281,7 +300,8 @@ the Foundry's `scripts/set-tile-screenshot.mjs`.
   world as it was, and from the start to the start; world-saved's recipe, also after building; a host's world closing the
   screens and having no recipe; a host's world in the welcome with no start; the roll times; round 2: grabbing by mouse,
   touch (touches made in the page, so which finger lifts is exact) and a simulated controller, the slow turn coming back,
-  the zoom's limits, a roll keeping the view, "View from above" and back). `check_chains_roll.py OUT [a|b]`
+  the zoom's limits, a roll keeping the view, "View from above" and back; since building together's round, stage 2: a
+  gentle push on the right stick turns about 45 degrees a second, version 2's about 72). `check_chains_roll.py OUT [a|b]`
   with `loaders/servers.mjs` running on the Mandala Blocks tile (as for `check_chains.py`): through each loader, the hello,
   the generator in the tile's frame, 4422 byte for byte, the start, a roll, world-saved's recipe.
 - `phone-check.html` (Mandala Blocks, for the phones, MB9 and MB10): rolls the 36 recorded worlds and 4422 with
@@ -292,11 +312,24 @@ the Foundry's `scripts/set-tile-screenshot.mjs`.
   (up, down, sideways, a two-finger pinch): the page neither scrolls nor zooms, the game still turns, and a swipe on the
   page's own words still scrolls it. The fix is in each page's CSS (`touch-action: none` on html, body and the canvas,
   `overscroll-behavior: none` on html and body), because ClassiCube's touch listeners are on the window and phones
-  treat them as passive. **`build/page/index.html` has the fix but the published Thunderbird Blocks (`tiles/thunderbird/`,
+  treat them as passive. Mandala Blocks also (building together's round, stage 2, MT7): **the tap after a pinch**, in an
+  Android phone's browser (touch mode) with touches made in the page: a pinch, both up, a tap; and a pinch, one up, the
+  tile losing focus, the other up, a tap: the view neither turns nor tilts and is let go (version 2's game failed the
+  second: it turned and tilted to a limit and stayed held). **`build/page/index.html` has the fix but the published Thunderbird Blocks (`tiles/thunderbird/`,
   version 7) doesn't yet:** a rebuild from these sources gives version 7 byte for byte except `index.html`, until
   Thunderbird Blocks is republished with it (version 8).
 - **Building together (version 8, stages 1 and 2):** `check_together.py TILE OUT [--overlay DIR] [--delays 0,50,100,200]
   [--worlds WORLDS_DIR] [--parts 1,2,3,spread,lead,recipe,cap] [--cap-delays 0,100] [--break NAME]`: copies of the tile in the test room (below).
+  **Mandala Blocks' round, stage 2 (Mandala Blocks only; the check tells the tiles apart by `mandala-gen.js`):** `mandala`
+  (MT2, MT3: the pause menu's buttons clicked where they are drawn in the test room's 640 x 360 copies: Build together
+  under the New world row opens its screen; alone in a room New world and View from above open; in a session New world
+  rests in both copies, a click on it does nothing and the page refuses it too, View from above still opens for that
+  player alone while the other builds on, Escape back where he stood; the touch "..." screen's button; New world back
+  after leaving); `recipe` runs with Mandala's own `togetherPage` instead of the stand-in (the starting world walked into,
+  its recipe in `start`, to a joiner from the start screen and a late arrival, in `world-saved` from the session, kept by
+  a player leaving and in his save afterwards). Breakage `no-blocked` (the page never says New world rests). Part 1
+  builds at height 90, or just under the top of a lower world (Mandala's are 64 high), and the order's answer must be a
+  real block. The test room's frames refuse pointer lock, so that message from a real click isn't counted as an error.
   **Mandala Blocks' round, stage 1 (MT7, MT4; any tile whose game builds together):** `spread` (three through a gateway:
   the leader one step out where the game put him, every two at least about 1.5 blocks apart, nobody in the glass or on the
   far side, all facing away; on version 8's page Robin and Ada stood 0.01 apart and Sam inside the glass), `lead` ("You

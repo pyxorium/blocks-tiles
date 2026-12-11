@@ -23,7 +23,8 @@ Usage: python3 -I check_roll.py TILE_DIR TEST_HOST_HTML EXPECTED_V1_JSON OUT_PRE
     degrees), the slow turn stops while held and comes back a few seconds after; the wheel zooms (no nearer than a
     quarter); a new roll keeps the angle and zoom; a press on a button is still the button's; by touch: one finger
     turns, two pinch (and never turn), and when one of two lifts the other carries on without a jump; a controller's
-    right stick turns and its triggers zoom (LT out, RT in)
+    right stick turns and its triggers zoom (LT out, RT in); since building together's round (MT7) a gentle push turns
+    about 45 degrees a second (version 2's about 72)
   - round 2's fixes (owner's tests, Dec 9): looking straight down (90 degrees) the ring is a true circle, its middle 3%
     of the box above the box's middle (between the recipe line and the buttons); the arrow keys and a controller's D-pad
     and left stick move left and right between buttons side by side (the start, Roll and Walk in, the pause menu's new
@@ -373,9 +374,21 @@ with sync_playwright() as p:
     pg = pctx.new_page(); pg.goto(f'{HBASE}?tile={base}/#offline'); pg.wait_for_timeout(14000)
     fr = pg.frames[1]
     fr.evaluate('__padButton(12, true)'); pg.wait_for_timeout(150); fr.evaluate('__padButton(12, false)'); pg.wait_for_timeout(600)   # wakes the pad
-    c0 = V(); fr.evaluate('__padAxis(2, 0.8)'); pg.wait_for_timeout(700); fr.evaluate('__padAxis(2, 0)'); c1 = V()
+    # (a gentle push: the web build scales the stick by 8, so a full push turns several hundred degrees a second and a
+    # reading across 180 degrees would wrap)
+    c0 = V(); fr.evaluate('__padAxis(2, 0.15)'); pg.wait_for_timeout(700); fr.evaluate('__padAxis(2, 0)'); c1 = V()
     turned = abs(((c1[0] - c0[0]) / 100.0 + 180) % 360 - 180)
     ok('controller: the right stick turns the view (and stops the slow turn)', 10 <= turned <= 120 and c1[4] == 0, f'{c0} -> {c1}, {turned:.1f}')
+    # building together's round (MT7, owner): the stick slowed from 1.20 to 0.77 degrees a unit: a gentle push turns about
+    # 45 degrees a second (version 2's about 72); timed in the page around a hold of 400 ms, three times
+    rates = []
+    for _ in range(3):
+        y0 = fr.evaluate('Module._Tile_TestRoll(7)'); t0 = fr.evaluate('performance.now()')
+        fr.evaluate('__padAxis(2, 0.15)'); pg.wait_for_timeout(400); fr.evaluate('__padAxis(2, 0)')
+        t1 = fr.evaluate('performance.now()'); pg.wait_for_timeout(300); y1 = fr.evaluate('Module._Tile_TestRoll(7)')
+        rates.append(abs(((y1 - y0) / 100.0 + 180) % 360 - 180) / ((t1 - t0) / 1000.0))
+    rate = sorted(rates)[1]
+    ok('controller: a gentle push on the right stick turns about 45 degrees a second (MT7; version 2 about 72)', 38 <= rate <= 54, [round(r, 1) for r in rates])
     fr.evaluate('__padAxis(3, 0.8)'); pg.wait_for_timeout(500); fr.evaluate('__padAxis(3, 0)'); c2 = V()
     ok('controller: the right stick up and down tilts it', c2[1] != c1[1], f'{c1[1]} -> {c2[1]}')
     fr.evaluate('__padButton(7, true)'); pg.wait_for_timeout(900); fr.evaluate('__padButton(7, false)'); c3 = V()

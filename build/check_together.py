@@ -2,7 +2,7 @@
 room build in one world. Any blocks tile whose game is built with CC_TILE_TOGETHER (both pages share build/together.js).
 
 Usage: python3 -I check_together.py TILE_DIR OUT_PREFIX [--overlay DIR] [--delays 0,50,100,200] [--break NAME]
-                                    [--worlds WORLDS_DIR] [--parts 1,2,3,spread,lead,cap] [--cap-delays 0,100]
+                                    [--worlds WORLDS_DIR] [--parts 1,2,3,spread,lead,recipe,mandala,cap] [--cap-delays 0,100]
   TILE_DIR   a tile folder built with the CC_TILE_TOGETHER game (make_tile.py, or version 7's files with the new
              ClassiCube.js, static/ClassiCube.wasm.bin, tile-host.js and index.html in --overlay)
   --delays   the test room's delay per hop (ms), one full run each (Pong's P19: copy 1 plays the room's host)
@@ -16,8 +16,12 @@ Usage: python3 -I check_together.py TILE_DIR OUT_PREFIX [--overlay DIR] [--delay
              gateway arrive apart on one side, facing away; needs --worlds); lead (MT7: the yellow line when the
              session's lead changes, and back); recipe (MT4: a rolled world's recipe travels with the session, in start
              and to a late arrival, comes back to the page on leaving, and is dropped after a gateway trip: a stand-in
-             `togetherPage` here, Mandala's own once its game builds together); 1, 2, 3, spread, lead and recipe at
-             every delay in --delays, cap at --cap-delays
+             `togetherPage` on Thunderbird Blocks; on Mandala Blocks its own: the rolled starting world walked into,
+             started, joined, a late arrival, the recipe kept on leaving and in world-saved); mandala (Mandala Blocks
+             only, stage 2: MT2 and MT3, the pause menu's buttons clicked where they are drawn: Build together under
+             the New world row, View from above and New world alone, New world greyed in a session and View from above
+             still opening, for that player alone, the touch "..." screen's button; the other parts run on Mandala
+             Blocks too); 1, 2, 3, spread, lead, recipe and mandala at every delay in --delays, cap at --cap-delays
 The test room (page/test-room.html, served by serve_room.py on the tile's own origin) relays the rooms' `live` envelope
 in one order with the L6 limits; the checks press the tile's stage 1 hook (window.__blocksTogether) and read the games
 through the patch's test exports (Tile_TestGetBlock, Tile_TestOther, Tile_TestWorldSum, Tile_TestEnv, ...)."""
@@ -29,11 +33,13 @@ from playwright.sync_api import sync_playwright
 ap = argparse.ArgumentParser()
 ap.add_argument('tile'); ap.add_argument('out')
 ap.add_argument('--overlay'); ap.add_argument('--delays', default='0,50,100,200'); ap.add_argument('--break', dest='brk')
-ap.add_argument('--worlds'); ap.add_argument('--parts', default='1,2,3,spread,lead,recipe,cap'); ap.add_argument('--cap-delays', default='0,100')
+ap.add_argument('--worlds'); ap.add_argument('--parts', default='1,2,3,spread,lead,recipe,mandala,cap'); ap.add_argument('--cap-delays', default='0,100')
 A = ap.parse_args()
 PARTS = A.parts.split(',')
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOM = os.path.join(HERE, 'page', 'test-room.html')
+# Mandala Blocks (it ships the generator) or Thunderbird Blocks
+MANDALA = os.path.exists(os.path.join(A.tile, 'mandala-gen.js'))
 
 # Deliberate breakages (each must make this check fail): text in tile-host.js (or the test room) and its replacement.
 BREAKS = {
@@ -91,6 +97,9 @@ BREAKS = {
     'no-lead': ('tile-host.js', "      if (leadId && o !== leadId) {", "      if (false) {"),
     # the recipe not sent with the session (MT4)
     'no-recipe': ('tile-host.js', "      if (r) m.recipe = r;\n      sendSoon(m);", "      sendSoon(m);"),
+    # ---- Mandala Blocks' round, stage 2 (Mandala Blocks only) ----
+    # the page never says New world rests in a session (the game's button stays lit, MT3)
+    'no-blocked': ('tile-host.js', "blocked: function () { return together.active() ? 1 : 0; },", "blocked: function () { return 0; },"),
 }
 
 results = []
@@ -180,32 +189,35 @@ def run(pg, D):
     # way (the sandbox's slow frames add the same to both, so the difference is what the room's delay adds)
     if D > 0:
         na, nb = len(st(a)['stats']['rtt']), len(st(b)['stats']['rtt'])
+        RY = min(92, a.evaluate('_Tile_WorldSizeY()') - 2)   # under the top of a lower world (Mandala Blocks': 64)
         for k in range(6):
-            place(a, [[70 + k, 92, 70, 20]]); place(b, [[70 + k, 92, 72, 20]]); time.sleep(0.4 + 2 * D / 1000)
+            place(a, [[70 + k, RY, 70, 20]]); place(b, [[70 + k, RY, 72, 20]]); time.sleep(0.4 + 2 * D / 1000)
         wait(lambda: settled([a, b]), 10)
         ra, rb = st(a)['stats']['rtt'][na:], st(b)['stats']['rtt'][nb:]
         extra = statistics.median(rb) - statistics.median(ra) if ra and rb else 0
         ok(tag + "a guest's round trip is two hops longer than the host's", extra >= 2 * D * 0.6, (ra, rb))
         print(f'    {tag}round trips: host {statistics.median(ra):.0f} ms, guest {statistics.median(rb):.0f} ms')
 
-    # blocks both ways
-    place(a, [[10 + i, 90, 10, 20] for i in range(10)])
-    ok(tag + "Sam's blocks appear in Robin's game", wait(lambda: all(block(b, 10 + i, 90, 10) == 20 for i in range(10)), 5 + D / 50))
-    place(b, [[10 + i, 90, 12, 21 + i] for i in range(10)])
-    ok(tag + "Robin's blocks appear in Sam's game", wait(lambda: all(block(a, 10 + i, 90, 12) == 21 + i for i in range(10)), 5 + D / 50))
-    place(a, [[10, 90, 12, 0]])
-    ok(tag + "Sam breaks one of Robin's: gone in Robin's game too", wait(lambda: block(b, 10, 90, 12) == 0, 5 + D / 50))
+    # blocks both ways (at height 90, or just under the top of a lower world: Mandala Blocks' worlds are 64 high)
+    HY = min(90, a.evaluate('_Tile_WorldSizeY()') - 4)
+    place(a, [[10 + i, HY, 10, 20] for i in range(10)])
+    ok(tag + "Sam's blocks appear in Robin's game", wait(lambda: all(block(b, 10 + i, HY, 10) == 20 for i in range(10)), 5 + D / 50))
+    place(b, [[10 + i, HY, 12, 21 + i] for i in range(10)])
+    ok(tag + "Robin's blocks appear in Sam's game", wait(lambda: all(block(a, 10 + i, HY, 12) == 21 + i for i in range(10)), 5 + D / 50))
+    place(a, [[10, HY, 12, 0]])
+    ok(tag + "Sam breaks one of Robin's: gone in Robin's game too", wait(lambda: block(b, 10, HY, 12) == 0, 5 + D / 50))
     # the same block changed by both at once: every copy settles on the order's answer
     for k in range(5):
         x = 40 + k
         pg.evaluate(f'''(function () {{ var f = document.querySelectorAll('#copies iframe');
-            f[0].contentWindow._Tile_TestPlace({x}, 90, 40, 41); f[1].contentWindow._Tile_TestPlace({x}, 90, 40, 42); }})()''')
+            f[0].contentWindow._Tile_TestPlace({x}, {HY}, 40, 41); f[1].contentWindow._Tile_TestPlace({x}, {HY}, 40, 42); }})()''')
         time.sleep(0.05)
     wait(lambda: settled([a, b]), 10 + D / 25)
     time.sleep(0.5 + 3 * D / 1000)
     s = same([a, b])
     ok(tag + 'the same block changed by both at once: both games and both servers agree', s[0] and settled([a, b]), s[1])
-    ok(tag + 'and they agree on the order\'s answer', [block(a, 40 + k, 90, 40) for k in range(5)] == [block(b, 40 + k, 90, 40) for k in range(5)])
+    ok(tag + 'and they agree on the order\'s answer (one of the two blocks, in every cell)', [block(a, 40 + k, HY, 40) for k in range(5)] == [block(b, 40 + k, HY, 40) for k in range(5)]
+       and all(block(a, 40 + k, HY, 40) in (41, 42) for k in range(5)), [block(a, 40 + k, HY, 40) for k in range(5)])
 
     # movement
     ea = eid_of(b, rid['a'])
@@ -215,9 +227,10 @@ def run(pg, D):
     for k in range(20):
         a.evaluate(f'_Tile_TestMove({100.5 + k * 0.5}, 70, 100.5, 90, 0)'); time.sleep(0.1)
     secs = time.time() - t0
+    # counted when the 20 moves end (a player still falling afterwards, as over Mandala Blocks' lower worlds, moves on)
+    moves = [r for r in pg.evaluate('roomLog')[log0:] if r['t'] == 'm' and r['from'] == rid['a']]
     near = lambda: abs(other(b, ea)[0] - 110.0) < 0.6 and abs(other(b, ea)[2] - 100.5) < 0.6
     ok(tag + "Sam's Builder moves in Robin's game and arrives where Sam is", wait(near, 3 + D / 100), other(b, ea))
-    moves = [r for r in pg.evaluate('roomLog')[log0:] if r['t'] == 'm' and r['from'] == rid['a']]
     ok(tag + 'movement thinned to about 5 a second', len(moves) <= secs * 5 + 2 and len(moves) >= 3, f'{len(moves)} in {secs:.1f} s')
 
     # chat
@@ -226,7 +239,8 @@ def run(pg, D):
     ok(tag + 'and comes back to Sam in the order', wait(lambda: any('Sam: Hello from Sam' in l for l in plain_lines(a)), 5 + D / 50), chat_lines(a))
 
     # a big change: more than one message's worth
-    place(a, [[x, 80, 50 + z, 45] for x in range(150) for z in range(10)])
+    BY = min(80, a.evaluate('_Tile_WorldSizeY()') - 8)   # Mandala Blocks: 56
+    place(a, [[x, BY, 50 + z, 45] for x in range(150) for z in range(10)])
     ok(tag + '1500 blocks at once arrive whole (split into messages under 16 KB)',
        wait(lambda: settled([a, b]) and same([a, b])[0], 15 + D / 20), same([a, b])[1])
 
@@ -239,8 +253,9 @@ def run(pg, D):
        wait(lambda: (st(c)['session'] or {}).get('w') == st(a)['session']['w'], 10 + D / 50), st(c)['session'])
     snap0 = len(st(a)['stats']['snapSent']) + len(st(b)['stats']['snapSent'])
     log1 = pg.evaluate('roomLog.length')
-    a.evaluate('''window.__keepBuilding = setInterval(function () { var k = (window.__kb = (window.__kb || 0) + 1);
-        _Tile_TestPlace(20 + (k % 60), 85, 20 + Math.floor(k / 60), 1 + (k % 40)); }, 60)''')
+    JY = min(85, a.evaluate('_Tile_WorldSizeY()') - 6)   # Mandala Blocks: 58
+    a.evaluate(f'''window.__keepBuilding = setInterval(function () {{ var k = (window.__kb = (window.__kb || 0) + 1);
+        _Tile_TestPlace(20 + (k % 60), {JY}, 20 + Math.floor(k / 60), 1 + (k % 40)); }}, 60)''')
     wait(lambda: c.evaluate('__blocksTogether.join()') or st(c)['status'] != 'alone', 10)
     ok(tag + 'Ada joins late and gets the world in pieces', wait(lambda: in_session(c), 60), st(c))
     time.sleep(1.0)
@@ -269,15 +284,15 @@ def run(pg, D):
     b.evaluate('__blocksTogether.leave()')
     ok(tag + 'Robin leaves: back to playing alone', wait(lambda: st(b)['status'] == 'alone' and b.evaluate('_Tile_TogetherState()') == 0, 10))
     # (playing alone again, the game's own physics starts changing a few blocks at once, e.g. grass, so compare what was built)
-    cells = [(10 + i, 90, 10) for i in range(10)] + [(10 + i, 90, 12) for i in range(10)] + [(40 + k, 90, 40) for k in range(5)] + \
-            [(x, 80, 50 + z) for x in range(0, 150, 7) for z in range(0, 10, 3)] + [(20 + k % 60, 85, 20 + k // 60) for k in range(1, 40)]
+    cells = [(10 + i, HY, 10) for i in range(10)] + [(10 + i, HY, 12) for i in range(10)] + [(40 + k, HY, 40) for k in range(5)] + \
+            [(x, BY, 50 + z) for x in range(0, 150, 7) for z in range(0, 10, 3)] + [(20 + k % 60, JY, 20 + k // 60) for k in range(1, 40)]
     look = lambda f: f.evaluate('(c) => c.map(function (p) { return _Tile_TestGetBlock(p[0], p[1], p[2]); })', cells)
-    ok(tag + "and keeps the session's world as it stood (everything built is there)", wait(lambda: look(b) == look(a) and b.evaluate('_Tile_TestWorldSum()') != 0, 10))
+    ok(tag + "and keeps the session's world as it stood (everything built is there)", wait(lambda: look(b) == look(a) and -1 not in look(a) and b.evaluate('_Tile_TestWorldSum()') != 0, 10))
     ok(tag + "Robin's Builder is gone from Sam's game", wait(lambda: other(a, eb)[0] != other(a, eb)[0], 5 + D / 50), other(a, eb))
     pg.evaluate('leaveRoom(2)')
     ok(tag + "Ada leaves the room: her Builder is gone from Sam's game", wait(lambda: other(a, ec)[0] != other(a, ec)[0], 5 + D / 50), other(a, ec))
-    place(a, [[60, 90, 60, 49]])
-    ok(tag + 'Sam builds on alone in the session', wait(lambda: block(a, 60, 90, 60) == 49 and settled([a]), 5 + D / 50))
+    place(a, [[60, HY, 60, 49]])
+    ok(tag + 'Sam builds on alone in the session', wait(lambda: block(a, 60, HY, 60) == 49 and settled([a]), 5 + D / 50))
 
 
 # ---------------------------------------------------------------- stage 2 ----------------------------------------------------------------
@@ -666,12 +681,130 @@ def run_recipe(pg, D):
     ok(tag + "RC after a gateway trip the session has no recipe (the next world's record keeps its own)",
        wait(lambda: st(a)['session']['name'] == 'Two gates' and in_session(a) and st(a)['session']['recipe'] is None, 30 + D / 20), st(a)['session'])
 
+START = {'generator': 'mandala', 'version': 1, 'seed': 4422, 'choices': {'family': 'rivers', 'points': 8, 'palette': 'desert'}}
+def roll(f, i): return f.evaluate(f'Module._Tile_TestRoll({i})')   # 0 view from above, 1 screen (1 start, 2 New world, 4 above)
+def walked_in(f):   # off the start, playing the starting world (Walk in)
+    f.evaluate('Module.tileRoll.walkIn()')
+    return wait(lambda: roll(f, 0) == 0 and roll(f, 1) == 0, 10)
+def gclick(pg, f, dx, dy, wait_s=0.8):
+    # a click on the game, dx, dy in the menus' layout units from the box's middle (the test room's 640 x 360 copies:
+    # one layout unit a CSS pixel, as the canvas is 640 x 360 at density 1)
+    box = f.frame_element().bounding_box()
+    sc = f.evaluate('window.__tileCanvasScale()')
+    x, y = box['x'] + box['width'] / 2 + dx / sc, box['y'] + box['height'] / 2 + dy / sc
+    pg.mouse.move(x, y); time.sleep(0.15); pg.mouse.click(x, y); time.sleep(wait_s)
+def escape(pg, f):
+    f.evaluate("document.getElementById('canvas').focus()"); pg.keyboard.press('Escape'); time.sleep(0.8)
+# where the pause menu draws them in a box under 440 high (Menus.c: rows 45 apart from -112): the six at -112, -67,
+# -22; New world and View from above at (-160, 23) and (160, 23); Build together at (0, 68); Back to game at the foot
+P_NEW, P_ABOVE, P_TOG = (-160, 23), (160, 23), (0, 68)
+T_TOG = (0, -25)   # the touch "..." screen in a room: Chat and Fog, the wide button, Controls, Main menu
+
+def run_mandala(pg, D):
+    """Mandala Blocks' round, stage 2 (MT2, MT3): the pause menu in a room, New world greyed in a session, View from
+    above for one player alone, the touch "..." screen's button."""
+    tag = f'[{D} ms] '
+    pg.goto(f'{URL}/test-room.html?copies=2&delay={D}')
+    a, b = frames(pg)
+    ok(tag + 'MD two copies of Mandala Blocks in the room, on the start (the view from above)',
+       wait(lambda: ready_alone(a) and ready_alone(b), 60) and roll(a, 1) == 1 and roll(b, 1) == 1, (roll(a, 1), roll(b, 1)))
+    time.sleep(1.5)
+    ok(tag + 'MD Sam walks in (the starting world, its recipe)', walked_in(a) and a.evaluate('Module.tileRoll.state().recipe') == START)
+    ok(tag + 'MD in a room the pause menu has "Build together..." (MT2)', label(a) == 'Build together...', label(a))
+    ok(tag + 'MD alone, New world is not resting', a.evaluate('Module.tileRoll.blocked()') == 0)
+    a.evaluate('_Tile_TestShowMenu(0)'); time.sleep(0.8)
+    pg.screenshot(path=f'{A.out}-mandala-pause-room-{D}ms.png')
+    gclick(pg, a, *P_TOG)
+    ok(tag + 'MD the wide button under the New world row opens Build together', screen_open(a) and screen(a)['title'].startswith('Build together in '), screen(a))
+    a.evaluate('_Tile_TestTogetherScreen(1)'); time.sleep(0.5)
+    a.evaluate('_Tile_TestShowMenu(0)'); time.sleep(0.8)
+    gclick(pg, a, *P_NEW)
+    ok(tag + 'MD alone in a room, New world... opens the New world screen', roll(a, 1) == 2, roll(a, 1))
+    escape(pg, a)
+    ok(tag + 'MD ...and Back (Escape) returns to the game', roll(a, 1) == 0 and roll(a, 0) == 0, (roll(a, 1), roll(a, 0)))
+    a.evaluate('_Tile_TestShowMenu(0)'); time.sleep(0.8)
+    gclick(pg, a, *P_ABOVE)
+    ok(tag + 'MD View from above... opens the view from above', roll(a, 0) == 1 and roll(a, 1) == 4, (roll(a, 0), roll(a, 1)))
+    escape(pg, a)
+    ok(tag + 'MD ...and Escape walks back in', roll(a, 0) == 0 and roll(a, 1) == 0)
+    # Sam starts; Robin joins from the start screen (entering closes it)
+    wait(lambda: a.evaluate('__blocksTogether.start()') or st(a)['status'] != 'alone', 10)
+    ok(tag + 'MD Sam starts building together', wait(lambda: in_session(a), 30), st(a))
+    wait(lambda: b.evaluate('__blocksTogether.join()') or st(b)['status'] != 'alone', 10)
+    ok(tag + "MD Robin joins from the start: the start and the view from above close as his game goes in",
+       wait(lambda: in_session(b), 60) and roll(b, 0) == 0 and roll(b, 1) == 0, (roll(b, 0), roll(b, 1)))
+    time.sleep(1)
+    ok(tag + 'MD in a session New world rests (Module.tileRoll.blocked() is 1 in both copies, MT3)',
+       a.evaluate('Module.tileRoll.blocked()') == 1 and b.evaluate('Module.tileRoll.blocked()') == 1)
+    ok(tag + 'MD the button reads "Building together..."', label(a) == 'Building together...', label(a))
+    a.evaluate('_Tile_TestShowMenu(0)'); time.sleep(0.8)
+    pg.screenshot(path=f'{A.out}-mandala-pause-session-{D}ms.png')
+    gclick(pg, a, *P_NEW)
+    ok(tag + 'MD in a session, a click on the greyed New world... does nothing: the pause menu stays, no New world screen',
+       roll(a, 1) == 0 and a.evaluate('_Tile_TestMenu(0)') == 1 and in_session(a), (roll(a, 1), a.evaluate('_Tile_TestMenu(0)')))
+    a.evaluate('Module.tileRoll.enter()'); time.sleep(0.5)
+    ok(tag + "MD the page refuses New world in a session too (Module.tileRoll.enter())", roll(a, 1) == 0 and in_session(a))
+    stood = player(a)
+    gclick(pg, a, *P_ABOVE)
+    ok(tag + 'MD in a session, View from above... still opens, for Sam alone', roll(a, 0) == 1 and roll(a, 1) == 4 and roll(b, 0) == 0 and in_session(a),
+       (roll(a, 0), roll(a, 1), roll(b, 0)))
+    place(b, [[30, 14, 30, 41]])
+    ok(tag + "MD Robin builds on while Sam looks from above; Sam's game has the block", wait(lambda: block(a, 30, 14, 30) == 41, 10 + D / 50), block(a, 30, 14, 30))
+    escape(pg, a)
+    ok(tag + 'MD Escape: Sam back in the session where he stood', roll(a, 0) == 0 and in_session(a) and
+       all(abs(x - y) < 0.3 for x, y in zip(player(a)[:3], stood[:3])), (stood, player(a)))
+    a.evaluate('_Tile_TestShowMenu(0)'); time.sleep(0.8)
+    gclick(pg, a, *P_TOG)
+    ok(tag + 'MD in a session the wide button opens the session screen', screen_open(a), screen(a))
+    a.evaluate('_Tile_TestTogetherScreen(1)'); time.sleep(0.5)
+    b.evaluate('_Tile_TestShowMenu(1)'); time.sleep(0.8)
+    pg.screenshot(path=f'{A.out}-mandala-touch-more-{D}ms.png')
+    gclick(pg, b, *T_TOG)
+    ok(tag + 'MD the touch "..." screen has the same button, between Chat and Fog and Controls (MT2)', screen_open(b), screen(b))
+    b.evaluate('_Tile_TestTogetherScreen(1)'); time.sleep(0.5)
+    a.evaluate('__blocksTogether.leave()')
+    ok(tag + 'MD Sam leaves: New world no longer rests', wait(lambda: st(a)['status'] == 'alone' and a.evaluate('Module.tileRoll.blocked()') == 0, 10))
+    time.sleep(1)
+    a.evaluate('_Tile_TestShowMenu(0)'); time.sleep(0.8)
+    gclick(pg, a, *P_NEW)
+    ok(tag + 'MD ...and New world... opens again', roll(a, 1) == 2, roll(a, 1))
+    escape(pg, a)
+
+def run_recipe_own(pg, D):
+    """MT4 with Mandala's own togetherPage: the starting world's recipe goes with the session, to a joiner and a late
+    arrival, is kept by a player leaving, and goes up in world-saved from the session."""
+    tag = f'[{D} ms] '
+    pg.goto(f'{URL}/test-room.html?copies=2&delay={D}')
+    a, b = frames(pg)
+    if not wait(lambda: ready_alone(a) and ready_alone(b), 60): raise Exception('copies not ready')
+    time.sleep(1.5)
+    ok(tag + 'RO Sam walks in to the starting world: Rivers, 8 points, Desert stone, seed 4422', walked_in(a) and a.evaluate('Module.tileRoll.state().recipe') == START,
+       a.evaluate('Module.tileRoll.state().recipe'))
+    wait(lambda: a.evaluate('__blocksTogether.start()') or st(a)['status'] != 'alone', 10)
+    ok(tag + "RO Sam starts: the session holds his world's recipe", wait(lambda: in_session(a), 30) and st(a)['session']['recipe'] == START, st(a)['session'].get('recipe'))
+    wait(lambda: b.evaluate('__blocksTogether.join()') or st(b)['status'] != 'alone', 10)
+    ok(tag + "RO Robin joins from the start; his copy knows the recipe", wait(lambda: in_session(b), 60) and st(b)['session']['recipe'] == START,
+       st(b)['session'].get('recipe'))
+    pg.evaluate('addCopy()'); c = frames(pg)[2]
+    ok(tag + "RO Ada arrives in the room later: \"here\" tells her the recipe too",
+       wait(lambda: ready_alone(c) and (st(c)['session'] or {}).get('recipe') == START, 60 + D / 20), st(c)['session'] if ready_alone(c) else None)
+    a.evaluate('__blocksTogether.save()')
+    ok(tag + "RO Sam's save in the session: world-saved carries the recipe", wait(lambda: any(m.get('recipe') == START for m in blocks_up(pg, 0, 'world-saved')), 10),
+       [m.get('recipe') for m in blocks_up(pg, 0, 'world-saved')])
+    b.evaluate('__blocksTogether.leave()')
+    ok(tag + "RO Robin leaves: the world he keeps has the session's recipe", wait(lambda: st(b)['status'] == 'alone' and b.evaluate('Module.tileRoll.state().recipe') == START, 15),
+       b.evaluate('Module.tileRoll.state().recipe'))
+    b.evaluate('_Tile_SaveWorld()')   # alone again: the game's own save (Save level), not the session's
+    ok(tag + "RO ...and his own save afterwards (Save level, alone) carries it", wait(lambda: any(m.get('recipe') == START for m in blocks_up(pg, 1, 'world-saved')), 10),
+       [m.get('recipe') for m in blocks_up(pg, 1, 'world-saved')])
+
 with sync_playwright() as p:
     br = p.chromium.launch(args=['--use-gl=swiftshader', '--enable-unsafe-swiftshader'])
     runs = [('1', run, d) for d in A.delays.split(',')] + [('2', run2, d) for d in A.delays.split(',')] + \
            [('3', run3, d) for d in A.delays.split(',')] + \
            [('spread', run_spread, d) for d in A.delays.split(',')] + [('lead', run_lead, d) for d in A.delays.split(',')] + \
-           [('recipe', run_recipe, d) for d in A.delays.split(',')] + \
+           [('recipe', run_recipe_own if MANDALA else run_recipe, d) for d in A.delays.split(',')] + \
+           ([('mandala', run_mandala, d) for d in A.delays.split(',')] if MANDALA else []) + \
            [('cap', run_cap, d) for d in A.cap_delays.split(',')]
     for part, fn, D in runs:
         if part not in PARTS: continue
@@ -682,6 +815,8 @@ with sync_playwright() as p:
         try: fn(pg, D)
         except Exception as e: ok(f'[{D} ms] {part}: the run finished', False, repr(e)[:300])
         pg.screenshot(path=f'{A.out}-{part}-{D}ms.png')
+        # the test room's frames don't allow pointer lock: a real click that closes a menu asks for it (Raku's frames allow it)
+        errors = [e for e in errors if 'allow-pointer-lock' not in e]
         ok(f'[{D} ms] {part}: no errors on the page', not errors, errors[:3])
         pg.close()
     if A.worlds:
@@ -697,6 +832,7 @@ with sync_playwright() as p:
         ok('a world without our blocks gets the torch and both panes', {k: fe['defs'].get(k) for k in ('66', '67', '68')} ==
            {'66': 'Torch', '67': 'Portal pane-NS', '68': 'Portal pane-WE'}, fe['defs'])
         sm = os.path.join(A.tile, 'static', 'soria-moria.cw.bin')
+        if not os.path.exists(sm): sm = os.path.join(HERE, '..', 'tiles', 'thunderbird', 'static', 'soria-moria.cw.bin')   # Mandala ships none
         tmp = tempfile.mktemp(suffix='.cw'); open(tmp, 'wb').write(open(sm, 'rb').read()[8:])
         fs = facts(tmp)
         ok("Soria Moria's own colours are read (sky #4f6b9c)", fs['colours'][0] == [0x4f, 0x6b, 0x9c], fs['colours'])
