@@ -200,9 +200,21 @@ Desert stone, seed 4422, as the tile opens. `card-mandala\`: the card (1280 x 72
 its screens hidden and the view set (stage 5, chosen Dec 9: the card tilted 50 degrees like the start, the ring raised to
 the middle; the icon the centre straight down); they are pictures, so a rebuild keeps these files rather than retaking
 them. The JPEG inside each SVG comes from Pillow, so a rebuild elsewhere may give other bytes for the same picture.) `page-mandala\` is a copy of `page\` with the
-changes marked "Mandala Blocks" in `tile-host.js` (its section 6, rolled worlds; a change to the shared parts goes into both
-copies) and `index.html` loading `mandala-gen.js` first: `make_tile.py` makes that from `..\mandala\mandala.js`, the same
+changes marked "Mandala Blocks" in `tile-host.js` (its section 7, rolled worlds, and `togetherPage`; a change to the other
+shared parts goes into both copies; building together's section 6 is shared, see below) and `index.html` loading `mandala-gen.js` first: `make_tile.py` makes that from `..\mandala\mandala.js`, the same
 text with each "export " taken off, as a plain script (a tile's frame may refuse a module's request).
+
+**Building together's page code, held once (Mandala Blocks' round, `claude/mandala-together-notes.md`, MT1).** Section 6
+of each page (the local server, the room's events, the snapshot, the controls, arriving apart, the gateway trip) lives in
+`together.js`. Each page is kept as `page*\tile-host.src.js` with one marker line where section 6 goes, and
+`python3 -I stitch_pages.py` writes `page*\tile-host.js` from them (byte for byte; `--check` says whether they're in
+step: run it before committing). **Edit `together.js` or `tile-host.src.js`, never `tile-host.js`.** `make_tile.py`,
+the test pages and the checks use `tile-host.js` as before. Every blocks tile from now on builds together: a new one gets
+the marker and a line in `PAGES`. A page may offer `togetherPage` (Mandala's: `recipe()`, `entering()`, `left(recipe)`);
+without one (Thunderbird Blocks) section 6 works as in version 8. When the split was made (Dec 10), Thunderbird's
+stitched page was byte for byte version 8's `tiles/thunderbird/tile-host.js`; since then `page\tile-host.js` carries this
+round's shared additions (spreading arrivals, the lead note, the recipe in `start` and `here`) for Thunderbird Blocks'
+version 9, and `tiles/thunderbird/` stays version 8 until then.
 
 Thunderbird Blocks:
 
@@ -284,7 +296,15 @@ the Foundry's `scripts/set-tile-screenshot.mjs`.
   version 7) doesn't yet:** a rebuild from these sources gives version 7 byte for byte except `index.html`, until
   Thunderbird Blocks is republished with it (version 8).
 - **Building together (version 8, stages 1 and 2):** `check_together.py TILE OUT [--overlay DIR] [--delays 0,50,100,200]
-  [--worlds WORLDS_DIR] [--parts 1,2,cap] [--cap-delays 0,100] [--break NAME]`: copies of the tile in the test room (below).
+  [--worlds WORLDS_DIR] [--parts 1,2,3,spread,lead,recipe,cap] [--cap-delays 0,100] [--break NAME]`: copies of the tile in the test room (below).
+  **Mandala Blocks' round, stage 1 (MT7, MT4; any tile whose game builds together):** `spread` (three through a gateway:
+  the leader one step out where the game put him, every two at least about 1.5 blocks apart, nobody in the glass or on the
+  far side, all facing away; on version 8's page Robin and Ada stood 0.01 apart and Sam inside the glass), `lead` ("You
+  lead the session now" / "Robin leads the session now" when the starter leaves, "Sam leads the session again" and "You
+  came back to one-door and lead the session again" when he rejoins, nothing on joins or others leaving), `recipe` (a
+  stand-in `togetherPage`: the recipe in `start`, in every copy, to a late arrival through `here`, back to the page in
+  `left`, gone after a gateway trip); breakages `no-spread`, `no-lead`, `no-recipe`. Part 2's trip now expects Robin a
+  little apart from Sam.
   **Stage 2's part (`2`, three copies, needs `--worlds`):** the pause menu's button ("Build together...", then "Join Sam...",
   "Building together..."; none outside a room); the Build together screen (the six Builders' pictures, each different; a click
   picks one; Start); builder-picked to the host; no "Server software" line, "You started building together in one-door"; the

@@ -589,10 +589,11 @@
   // window.__blocksTogether.start() / .join() / .leave().
   //
   // The events (BT18), the `data` of each live message:
-  //   { t: 'start', name, size, who, signed, b, uri? }  the first in the order while no session is going wins; its number
-  //                                       is the session's world number w, carried by every later event
+  //   { t: 'start', name, size, who, signed, b, uri?, recipe? }  the first in the order while no session is going wins;
+  //                                       its number is the session's world number w, carried by every later event;
+  //                                       recipe: the starter's world's recipe, when the tile rolled it (Mandala Blocks, MT4)
   //   { t: 'join', w, who, signed, b } / { t: 'leave', w }
-  //   { t: 'here', w, name, starter, names, signed, b, order, uri? }  the copies in a session, when someone new arrives in
+  //   { t: 'here', w, name, starter, names, signed, b, order, uri?, recipe? }  the copies in a session, when someone new arrives in
   //                                       the room (the room keeps nothing, so a newcomer learns of a session going on
   //                                       this way); names, signed, b: by room id; order: the members by when they joined
   //   { t: 'look', w, b }                 a new Builder picked in the session (b: 1 to 6)
@@ -716,9 +717,33 @@
       S.members[id] = true; S.names[id] = cleanWho(who); S.signed[id] = signed === true; S.builder[id] = cleanBuilder(b) || 1;
       if (S.order.indexOf(id) < 0) S.order.push(id);
     }
-    function newSession(w, starter, name, uri) {
+    function newSession(w, starter, name, uri, recipe) {
       return { w: w, starter: starter, members: {}, names: {}, signed: {}, builder: {}, order: [], offers: {}, pos: {},
-        removed: {}, name: cleanText(name, 64), uri: typeof uri === 'string' ? uri.slice(0, 512) : null, trip: null };
+        removed: {}, name: cleanText(name, 64), uri: typeof uri === 'string' ? uri.slice(0, 512) : null, trip: null,
+        recipe: cleanRecipe(recipe) };
+    }
+    // a rolled world's recipe as it travels in start and here (MT4): only the lexicon's four fields, small and plain, or
+    // null (a world that wasn't rolled; Raku checks it again before writing it)
+    function cleanRecipe(r) {
+      if (!r || typeof r !== 'object' || typeof r.generator !== 'string' || !isInt(r.version)) return null;
+      var out = { generator: r.generator.slice(0, 32), version: r.version };
+      if (isInt(r.seed) && r.seed >= 0 && r.seed <= 2147483647) out.seed = r.seed;
+      if (r.choices && typeof r.choices === 'object') {
+        var c = {}, keys = Object.keys(r.choices).slice(0, 16);
+        keys.forEach(function (k) {
+          var v = r.choices[k];
+          if (typeof v === 'string') c[String(k).slice(0, 32)] = v.slice(0, 64);
+          else if (isInt(v)) c[String(k).slice(0, 32)] = v;
+        });
+        out.choices = c;
+      }
+      return out;
+    }
+    // what the page around this code offers (Mandala Blocks: its recipe, closing its own screens): an optional object
+    // `togetherPage` in the page, read when needed; a page without it (Thunderbird Blocks) builds together as before
+    function pageHook(name) {
+      var p = typeof togetherPage !== 'undefined' ? togetherPage : null;
+      return p && typeof p[name] === 'function' ? p[name] : null;
     }
     // the next Builder nobody in the session uses (twins allowed when all six are taken; BT21)
     function nextFree() {
@@ -1031,6 +1056,7 @@
       } else if (op === 0x08 && this.ready) {
         var pos = [d.getInt16(2), d.getInt16(4), d.getInt16(6), p[8], p[9]];
         if (!this.lastPos || pos.some(function (v, k) { return v !== this.lastPos[k]; }, this)) { this.lastPos = pos; this.posChanged = true; }
+        if (spread) trySpread(pos);
       } else if (op === 0x0D && this.ready) {
         var text = cleanText(readStr(p, 2), 64).trim();
         if (text) sendSoon({ t: 'c', w: S.w, text: text });
@@ -1226,7 +1252,8 @@
     }
     function arrivedNote() {
       if (!S) return;
-      if (me.arrival === 'apart') note('You joined ' + plainName(S.starter) + ' in ' + S.name);
+      if (me.arrival === 'apart' && S.starter === live.you) note('You came back to ' + S.name + ' and lead the session again');
+      else if (me.arrival === 'apart') note('You joined ' + plainName(S.starter) + ' in ' + S.name);
       else if (me.arrival === 'start') note('You started building together in ' + S.name + '. Others in the room can join you.');
       me.arrival = null;
       statusShown = null;
@@ -1318,9 +1345,11 @@
       Object.keys(S.members).forEach(function (id) { names[id] = S.names[id] || DEFAULT_NAME; signed[id] = !!S.signed[id]; b[id] = S.builder[id] || 1; });
       var m = { t: 'here', w: S.w, name: S.name, starter: S.starter, names: names, signed: signed, b: b, order: memberIds() };
       if (S.uri) m.uri = S.uri;
+      if (S.recipe) m.recipe = S.recipe;
       return m;
     }
-    function onPresence(joined) {
+    function onPresence(joined) { someoneCame(joined); checkLead(); }
+    function someoneCame(joined) {
       if (!S) return;
       // someone new in the room (or back after a reload): the copies in the session say what's going on, since the room
       // keeps nothing; the newcomer takes the first such line in the order
@@ -1330,6 +1359,20 @@
       });
       if (!Object.keys(S.members).length) { S = null; statusShown = null; }
     }
+    // ---- a yellow line when the session's lead changes (MT7; the leader rule: the starter while in the session, else
+    // whoever has been in it longest). Each copy in the session works it out from the same order, so no message travels:
+    // "Ada leads the session now" when the starter leaves, "colorado leads the session again" when they come back.
+    var leadId = null;     // who led when this copy last looked, while it's in the session
+    function checkLead() {
+      var o = S && me.status === 'in' ? ownerId() : null;
+      if (!o) { leadId = null; return; }
+      if (leadId && o !== leadId) {
+        var again = o === S.starter;
+        if (o === live.you) note(again ? 'You lead the session again' : 'You lead the session now');
+        else note(plainName(o) + (again ? ' leads the session again' : ' leads the session now'));
+      }
+      leadId = o;
+    }
     function memberGone(id, removed) {
       if (!S || !S.members[id]) return;
       delete S.members[id];
@@ -1338,7 +1381,8 @@
     }
 
     var buffered = [];     // a newcomer's events while the world is on its way (and everyone's during a trip)
-    function onMessage(n, from, data) {
+    function onMessage(n, from, data) { onEvent(n, from, data); checkLead(); }
+    function onEvent(n, from, data) {
       if (!data || typeof data.t !== 'string' || !isInt(n) || typeof from !== 'string') return;
       var t = data.t;
       if (t === 'start') {
@@ -1346,7 +1390,7 @@
           if (from === live.you && me.status === 'starting') { me.status = 'alone'; join(); }   // someone else's came first
           return;
         }
-        S = newSession(n, from, data.name, data.uri);
+        S = newSession(n, from, data.name, data.uri, data.recipe);
         addMember(from, data.who, data.signed, data.b);
         statusShown = null;
         if (from === live.you && me.status === 'starting') beginAsStarter();
@@ -1356,7 +1400,7 @@
       if (t === 'here') {   // a session that started before this copy arrived (see onPresence)
         if ((S && sessionAlive()) || !isInt(data.w) || !data.names || typeof data.names !== 'object') return;
         var ids = Object.keys(data.names).slice(0, 16);
-        S = newSession(data.w, typeof data.starter === 'string' ? data.starter : from, data.name, data.uri);
+        S = newSession(data.w, typeof data.starter === 'string' ? data.starter : from, data.name, data.uri, data.recipe);
         var order = Array.isArray(data.order) ? data.order.filter(function (id) { return ids.indexOf(id) >= 0; }) : [];
         order.concat(ids).forEach(function (id) {
           if (S.members[id]) return;
@@ -1451,6 +1495,8 @@
       if (!myBuilder) myBuilder = 1;
       var m = { t: 'start', name: cleanText(worldNameNow(), 64), size: worldSize(), who: myName(), signed: mySigned(), b: myBuilder };
       if (worldUri) m.uri = worldUri;
+      var rh = pageHook('recipe'), r = rh ? cleanRecipe(rh()) : null;
+      if (r) m.recipe = r;
       sendSoon(m);
       return true;
     }
@@ -1501,6 +1547,7 @@
       if (!S) { leave(); return; }
       var list = buffered; buffered = [];
       me.status = 'in';
+      leadId = null; checkLead();   // who leads as this copy comes in, taken quietly
       Object.keys(S.members).forEach(function (id) { if (id !== live.you) addOther(id, S.names[id]); });
       list.forEach(function (e) { if (S.members[e.from] || e.data.t === 'b') apply(e.n, e.from, e.data); });
       if (me.joinAsked) { stats.joinMs = Math.round(now() - me.joinAsked); me.joinAsked = 0; }
@@ -1508,6 +1555,8 @@
       statusShown = null;
     }
     function enterGame() {
+      var eh = pageHook('entering');
+      if (eh) { try { eh(); } catch (e) { console.warn(e); } }
       nameGame();
       try { withCString(LOCAL_HOST, function (c) { _Tile_TogetherJoin(c, LOCAL_PORT); }); } catch (e) { console.warn(e); }
     }
@@ -1538,6 +1587,7 @@
     // back to playing alone, in the session's world as it stands (or the game's own start if there is none)
     function backAlone(w) {
       var wasInGame = me.status === 'in' || me.status === 'loading';
+      var keptRecipe = S && S.recipe && w ? S.recipe : null;
       me = { status: 'alone' };
       statusShown = null; pendingArrive = null;
       Object.keys(others).forEach(removeOther);
@@ -1546,6 +1596,8 @@
       try { withCString('', function (c) { _Tile_TogetherSetName(c); }); } catch (e) { }
       try { _Tile_TogetherLeave(); } catch (e) { console.warn(e); }
       if (server) { server.close(); server = null; }
+      var lh = pageHook('left');
+      if (lh) { try { lh(keptRecipe); } catch (e) { console.warn(e); } }
       var name = safeWorldPath((w && w.name) || lastWorldName || 'Building together');
       (w ? w.file() : Promise.resolve(fallbackWorld)).then(function (bytes) {
         if (!bytes) return;
@@ -1631,7 +1683,7 @@
       // go: the session's world number becomes this message's; everyone in it fetches the world and arrives
       if (!S.trip || data.uri !== S.trip.uri) return;
       var arrive = S.trip.arrive, name = S.trip.to;
-      S.w = n; S.name = name; S.uri = data.uri; S.trip = null; S.offers = {}; snaps = [];
+      S.w = n; S.name = name; S.uri = data.uri; S.trip = null; S.offers = {}; snaps = []; S.recipe = null;
       if (me.status === 'in') nameGame();
       statusShown = null;
       if (me.status === 'joining') { giveUp('the session went to another world'); return; }
@@ -1677,9 +1729,82 @@
     function worldOpenedInGame() {
       if (!pendingArrive || me.status !== 'in') return;
       var a = pendingArrive; pendingArrive = null;
-      if (a.box) setArrival({ box: a.box, axis: a.axis }, true);
+      if (a.box && setArrival({ box: a.box, axis: a.axis }, true)) spreadAfter(a.box, a.axis);
       if (typeof a.note === 'string' && a.note) note(a.note);
       note('Everyone arrived in ' + S.name);
+    }
+
+    // ---- spreading arrivals after a gateway trip (MT7: the owner's six spots, blocks-multiplayer-plan.md, "Later") ----
+    // Stage 4's live test: every copy's game stepped its player out at the same spot, and the game's pushing left one
+    // Builder half inside the gateway's glass and another through to its far side. Now the leader stays where the game
+    // put them (one step out, in the middle); the others go to fixed spots on the same side, a step or two further out,
+    // a block apart, facing away from the gateway, by their place in the session's order. A spot that's blocked, a drop
+    // or water passes to the next free one; the leader's spot comes last. Every copy works out the same spots from the
+    // same world and order, so nobody lands on anyone else; each copy moves only its own player (the protocol's
+    // teleport, player 255), once the game has said where it put them.
+    var SPREAD_SPOTS = [[1, 0], [2, -2], [2, 2], [3, 0], [4, -2], [4, 2], [3, -4], [3, 4], [5, 0], [5, -4], [5, 4]];
+    var SPREAD_MS = 4000;  // how long to wait for the game to report the player at the gateway
+    var spread = null;     // { box, axis, until } after this copy's game was told to step its player out of the gateway
+    function spreadAfter(box, axis) {
+      if (!box || !box.min || !box.max || !(axis === 'we' || axis === 'ns')) return;
+      var b = { min: box.min.map(Math.floor), max: box.max.map(Math.floor) };
+      if (b.min.concat(b.max).some(function (v) { return !isFinite(v); })) return;
+      spread = { box: b, axis: axis, until: now() + SPREAD_MS };
+    }
+    // the spots for this gateway and side, in order: [{ x, y, z, yaw } in blocks (feet), or null where there's no room]
+    function spreadSpots(w, box, axis, side) {
+      var we = axis === 'we', A = we ? 0 : 2, O = we ? 2 : 0;   // along the gateway, and out of it
+      var c = (box.min[A] + box.max[A] + 1) / 2, edge = side < 0 ? box.min[O] : box.max[O], y0 = box.min[1];
+      var yawDeg = we ? (side < 0 ? 0 : 180) : (side < 0 ? 270 : 90);
+      return SPREAD_SPOTS.map(function (sp) {
+        var a = c + sp[1], oc = edge + side * sp[0];
+        var lo = Math.floor(a - 0.3), hi = Math.floor(a + 0.3), steps = [0, 1, -1];
+        for (var k = 0; k < steps.length; k++) {
+          var fy = y0 + steps[k], ok = true;
+          for (var ac = lo; ac <= hi && ok; ac++) {
+            var x = we ? ac : oc, z = we ? oc : ac;
+            if (x >= box.min[0] && x <= box.max[0] && z >= box.min[2] && z <= box.max[2]) ok = false;
+            else ok = kindAt(w, x, fy - 1, z) === 'solid' && kindAt(w, x, fy, z) === 'air' && kindAt(w, x, fy + 1, z) === 'air';
+          }
+          if (ok) return { x: we ? a : oc + 0.5, y: fy, z: we ? oc + 0.5 : a, yaw: yawDeg };
+        }
+        return null;
+      });
+    }
+    // which spot each person takes: the leader the first, the others theirs by order, else the next free one, the
+    // leader's last (then they stay where the game put them)
+    function spreadPlan(spots, ids) {
+      var taken = { 0: true }, plan = {};
+      ids.forEach(function (id, i) {
+        if (i === 0) { plan[id] = 0; return; }
+        for (var k = 0; k < spots.length; k++) {
+          var j = 1 + ((i - 1 + k) % (spots.length - 1));
+          if (spots[j] && !taken[j]) { taken[j] = true; plan[id] = j; return; }
+        }
+        plan[id] = 0;
+      });
+      return plan;
+    }
+    function trySpread(pos) {
+      var sp = spread;
+      if (!sp || !S || !model || me.status !== 'in') { spread = null; return; }
+      if (now() > sp.until) { spread = null; return; }
+      var we = sp.axis === 'we', A = we ? 0 : 2, O = we ? 2 : 0;
+      var p = [pos[0] / 32, pos[1] / 32, pos[2] / 32], lo = sp.box.min, hi = sp.box.max;
+      // wait until the game has put the player just outside the gateway (the trip's world is new to it)
+      var out = p[O] < lo[O] ? lo[O] - p[O] : p[O] > hi[O] + 1 ? p[O] - hi[O] - 1 : 0;
+      if (out <= 0 || out > 1.5 || p[A] < lo[A] - 0.5 || p[A] > hi[A] + 1.5) return;
+      spread = null;
+      var side = p[O] < lo[O] ? -1 : 1, owner = ownerId();
+      var ids = [owner].concat(memberIds().filter(function (id) { return id !== owner; }));
+      var plan = spreadPlan(spreadSpots(model, sp.box, sp.axis, side), ids), j = plan[live.you];
+      me.spreadSpot = j || 0;
+      if (!j) return;
+      var t = spreadSpots(model, sp.box, sp.axis, side)[j];
+      var q = pkt(10); p8(q, 0x08); p8(q, 255);
+      p16(q, Math.round(t.x * 32)); p16(q, t.y * 32 + 51); p16(q, Math.round(t.z * 32));
+      p8(q, Math.round(t.yaw * 256 / 360) & 255); p8(q, 0);
+      if (server && server.ready) server.write(q.b);
     }
 
     // ---- "Sam saved Storybook Cove" (stage 3, BT26): a save in place of the session's own world, told to everyone ----
@@ -1977,6 +2102,8 @@
       },
       isLocal: function (url) { return String(url).indexOf('//' + LOCAL_HOST + ':') >= 0; },
       active: function () { return me.status !== 'alone'; },
+      // the recipe of the session's world (MT4), while this copy is in the session: a save keeps it
+      recipe: function () { return me.status === 'in' && S ? S.recipe : null; },
       // the address of the world a save is of: the session's while in one (stage 3), else the open world's
       worldUri: function () { return me.status === 'in' && S ? S.uri || null : worldUri; },
       saveWorld: saveWorld,
@@ -1986,7 +2113,7 @@
         state: function () {
           return { live: live.mode, you: live.you, here: live.here.slice(), status: me.status,
             session: S ? { w: S.w, starter: S.starter, owner: ownerId(), members: memberIds(), names: S.names, signed: S.signed,
-              builder: S.builder, removed: Object.keys(S.removed), name: S.name, uri: S.uri, trip: !!S.trip } : null,
+              builder: S.builder, removed: Object.keys(S.removed), name: S.name, uri: S.uri, trip: !!S.trip, recipe: S.recipe } : null,
             builder: myBuilder, arrivedAt: me.arrivedAt || null, moveMs: moveMs(), screen: ui.screen, saving: !!saving,
             others: Object.keys(others).map(function (id) { return { id: id, eid: others[id].eid, name: others[id].name, inGame: others[id].inGame }; }),
             ready: !!(server && server.ready), pending: Object.keys(pending).length, outstanding: outstanding.length,

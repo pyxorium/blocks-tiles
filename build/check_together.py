@@ -1,7 +1,8 @@
-"""Thunderbird Blocks, building together (stages 1 to 3): copies of the tile in a test room build in one world.
+"""Building together (Thunderbird Blocks stages 1 to 3; Mandala Blocks' round, MT7): copies of a blocks tile in a test
+room build in one world. Any blocks tile whose game is built with CC_TILE_TOGETHER (both pages share build/together.js).
 
 Usage: python3 -I check_together.py TILE_DIR OUT_PREFIX [--overlay DIR] [--delays 0,50,100,200] [--break NAME]
-                                    [--worlds WORLDS_DIR] [--parts 1,2,3,cap] [--cap-delays 0,100]
+                                    [--worlds WORLDS_DIR] [--parts 1,2,3,spread,lead,cap] [--cap-delays 0,100]
   TILE_DIR   a tile folder built with the CC_TILE_TOGETHER game (make_tile.py, or version 7's files with the new
              ClassiCube.js, static/ClassiCube.wasm.bin, tile-host.js and index.html in --overlay)
   --delays   the test room's delay per hop (ms), one full run each (Pong's P19: copy 1 plays the room's host)
@@ -11,7 +12,12 @@ Usage: python3 -I check_together.py TILE_DIR OUT_PREFIX [--overlay DIR] [--delay
   --parts    which parts run: 1 (stage 1: the events, the snapshot; two copies, then three), 2 (stage 2: the controls,
              names, Builders, arriving apart, Remove, the gateway trip; three copies), 3 (stage 3: saving in a session,
              "Sam saved ..." to everyone, session-state for the host; two copies), cap (six copies building and a
-             seventh turned away, movement stepping down); 1, 2 and 3 at every delay in --delays, cap at --cap-delays
+             seventh turned away, movement stepping down); spread (Mandala Blocks' round, MT7: three copies through a
+             gateway arrive apart on one side, facing away; needs --worlds); lead (MT7: the yellow line when the
+             session's lead changes, and back); recipe (MT4: a rolled world's recipe travels with the session, in start
+             and to a late arrival, comes back to the page on leaving, and is dropped after a gateway trip: a stand-in
+             `togetherPage` here, Mandala's own once its game builds together); 1, 2, 3, spread, lead and recipe at
+             every delay in --delays, cap at --cap-delays
 The test room (page/test-room.html, served by serve_room.py on the tile's own origin) relays the rooms' `live` envelope
 in one order with the L6 limits; the checks press the tile's stage 1 hook (window.__blocksTogether) and read the games
 through the patch's test exports (Tile_TestGetBlock, Tile_TestOther, Tile_TestWorldSum, Tile_TestEnv, ...)."""
@@ -23,7 +29,7 @@ from playwright.sync_api import sync_playwright
 ap = argparse.ArgumentParser()
 ap.add_argument('tile'); ap.add_argument('out')
 ap.add_argument('--overlay'); ap.add_argument('--delays', default='0,50,100,200'); ap.add_argument('--break', dest='brk')
-ap.add_argument('--worlds'); ap.add_argument('--parts', default='1,2,3,cap'); ap.add_argument('--cap-delays', default='0,100')
+ap.add_argument('--worlds'); ap.add_argument('--parts', default='1,2,3,spread,lead,recipe,cap'); ap.add_argument('--cap-delays', default='0,100')
 A = ap.parse_args()
 PARTS = A.parts.split(',')
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -78,6 +84,13 @@ BREAKS = {
     'no-state': ('tile-host.js', "      post('session-state', { in: on });", ""),
     # the session's world not named in the game (stage 4: Save level's box came up blank in a session)
     'no-name': ('tile-host.js', "try { withCString(base, function (c) { _Tile_TogetherSetName(c); }); }", "try { }"),
+    # ---- Mandala Blocks' round (MT7), in the shared build/together.js ----
+    # after a gateway trip everyone stays where the game put them (stage 4's live test: on top of each other)
+    'no-spread': ('tile-host.js', "        if (spread) trySpread(pos);\n", ""),
+    # the lead changes quietly
+    'no-lead': ('tile-host.js', "      if (leadId && o !== leadId) {", "      if (false) {"),
+    # the recipe not sent with the session (MT4)
+    'no-recipe': ('tile-host.js', "      if (r) m.recipe = r;\n      sendSoon(m);", "      sendSoon(m);"),
 }
 
 results = []
@@ -444,7 +457,8 @@ def run2(pg, D):
     ok(tag + 'S2 each copy asked its own host for the world', len(blocks_up(pg, 0, 'world-fetch')) == 1 and len(blocks_up(pg, 1, 'world-fetch')) == 1)
     arr = g1['arrive']['pos']
     near = lambda f: math.hypot(player(f)[0] - arr[0], player(f)[2] - arr[2]) < 0.75
-    ok(tag + 'S2 both stand one step out of the matching gateway', wait(lambda: near(a) and near(b), 10), (player(a), player(b), arr))
+    ok(tag + 'S2 Sam (leading) stands one step out of the matching gateway, Robin a little apart (MT7)',
+       wait(lambda: near(a) and math.hypot(player(a)[0] - player(b)[0], player(a)[2] - player(b)[2]) >= 1.4, 10), (player(a), player(b), arr))
     place(a, [[30, 13, 10, 41]])
     ok(tag + 'S2 building goes on in the new world', wait(lambda: block(b, 30, 13, 10) == 41, 5 + D / 50))
     # Leave session through the screen (BT24)
@@ -551,10 +565,113 @@ def run_cap(pg, D):
        (round(per, 2), pg.evaluate('roomLimits')))
     print(f'    {tag}movement with six: {per:.2f} a second each, {len(moves) / secs:.1f} in all')
 
+def three_in_session(pg, D, world):   # Sam starts in `world`, Robin and Ada (typed) join: the three in one session
+    pg.goto(f'{URL}/test-room.html?copies=3&delay={D}&typed=3')
+    a, b, c = frames(pg)
+    if not wait(lambda: ready_alone(a) and ready_alone(b) and ready_alone(c), 90): raise Exception('three copies not ready')
+    time.sleep(1.5)
+    world_load(pg, 0, world, True)
+    wait(lambda: block(a, 20, 13, 30) in (67, 68), 20); time.sleep(1)
+    wait(lambda: a.evaluate('__blocksTogether.start()') or st(a)['status'] != 'alone', 10)
+    if not wait(lambda: in_session(a), 30): raise Exception('Sam not in a session')
+    for f in (b, c):
+        wait(lambda: f.evaluate('__blocksTogether.join()') or st(f)['status'] != 'alone', 10)
+        if not wait(lambda: in_session(f), 60): raise Exception('a join failed')
+        time.sleep(1)
+    return a, b, c
+
+def run_spread(pg, D):
+    # MT7: after the session's gateway trip the three stand apart on the arrival side, facing away from the gateway
+    tag = f'[{D} ms] '
+    if not A.worlds: raise Exception('spread needs --worlds')
+    EXP = json.load(open(os.path.join(A.worlds, 'expected.json')))
+    a, b, c = three_in_session(pg, D, 'one-door.cw')
+    ok(tag + 'SP three in one session (Sam leading)', st(a)['session']['owner'] == st(a)['you'] and len(st(a)['session']['members']) == 3, st(a)['session'])
+    g1 = EXP['two-gates']['gateways'][0]
+    pg.evaluate('(g) => { roomTrip = { uri: "at://test/two-gates", name: "Two gates", arrive: { box: g.box, axis: g.axis } }; roomWorlds["at://test/two-gates"] = "two-gates.cw"; }', g1)
+    for f, x in ((b, 24.5), (c, 16.5)): f.evaluate(f'_Tile_TestMove({x}, 13, 36.5, 0, 0)')
+    a.evaluate('_Tile_TestMove(20.5, 13, 36.5, 0, 0)'); time.sleep(0.5)
+    walk_in(a, 20.5, 32.5, 30.5)
+    ok(tag + 'SP the trip: all three arrive in Two gates', wait(lambda: all(in_session(f) and st(f)['session']['name'] == 'Two gates' for f in (a, b, c))
+       and all(block(f, 40, 13, 20) in (67, 68) for f in (a, b, c)), 40 + D / 20), [st(f)['session']['name'] for f in (a, b, c)])
+    time.sleep(2 + D / 250)
+    P = [player(f) for f in (a, b, c)]
+    box, axis, arr = g1['box'], g1['axis'], g1['arrive']['pos']
+    O = 2 if axis == 'we' else 0          # out of the gateway: z for a west-east gateway, x for a north-south one
+    inside = lambda p: all(box['min'][k] - 0.3 <= p[k] <= box['max'][k] + 1.3 for k in (0, 2))
+    side = lambda p: -1 if p[O] < box['min'][O] else 1 if p[O] > box['max'][O] + 1 else 0
+    ok(tag + 'SP Sam (leading) stands one step out of the gateway, where the game put him', math.hypot(P[0][0] - arr[0], P[0][2] - arr[2]) < 0.75, (P[0], arr))
+    pairs = [(i, j, math.hypot(P[i][0] - P[j][0], P[i][2] - P[j][2])) for i in range(3) for j in range(i + 1, 3)]
+    ok(tag + 'SP nobody stands on anyone: every two at least about 1.5 blocks apart', all(d >= 1.4 for _, _, d in pairs), [(i, j, round(d, 2)) for i, j, d in pairs])
+    ok(tag + "SP nobody inside the gateway's glass or through to its far side: all three on Sam's side",
+       not any(inside(p) for p in P) and len(set(side(p) for p in P)) == 1 and side(P[0]) != 0, [(p[0], p[2], side(p)) for p in P])
+    away = arr[3] if len(arr) > 3 else None
+    def yaw_diff(y1, y2): return abs(((y1 - y2) + 180) % 360 - 180)
+    ok(tag + 'SP Robin and Ada face away from the gateway, as Sam does', all(yaw_diff(p[3], P[0][3]) < 20 for p in P[1:]), [round(p[3]) for p in P])
+    ok(tag + 'SP each stands on the ground (feet at the gateway\'s lowest y, give or take one)', all(abs(p[1] - box['min'][1]) <= 1.2 for p in P), [p[1] for p in P])
+    ok(tag + 'SP the three games and servers hold the same world', wait(lambda: same([a, b, c])[0], 10), same([a, b, c])[1])
+    pg.screenshot(path=f'{A.out}-spread-{D}ms.png')
+
+def run_lead(pg, D):
+    # MT7: a yellow line in every copy in the session when the lead moves, and when the starter comes back
+    tag = f'[{D} ms] '
+    if not A.worlds: raise Exception('lead needs --worlds')
+    a, b, c = three_in_session(pg, D, 'one-door.cw')
+    lead_lines = lambda f: [l for l in chat_lines(f, 8) if 'lead' in l]
+    ok(tag + 'LD joining changes nobody\'s lead: no line yet', not any(lead_lines(f) for f in (a, b, c)), [lead_lines(f) for f in (a, b, c)])
+    a.evaluate('__blocksTogether.leave()')
+    ok(tag + 'LD Sam (the starter) leaves: Robin, in longest, leads; his game says "You lead the session now"',
+       wait(lambda: has_line(b, '&eYou lead the session now'), 5 + D / 50), chat_lines(b))
+    ok(tag + 'LD and Ada\'s "Robin leads the session now"', wait(lambda: has_line(c, '&eRobin leads the session now'), 5 + D / 50), chat_lines(c))
+    ok(tag + 'LD the leader in every copy is Robin', st(b)['session']['owner'] == st(b)['you'] == st(c)['session']['owner'])
+    wait(lambda: a.evaluate('__blocksTogether.join()') or st(a)['status'] != 'alone', 10)
+    ok(tag + 'LD Sam rejoins', wait(lambda: in_session(a), 60), st(a))
+    ok(tag + 'LD Robin and Ada: "Sam leads the session again"', wait(lambda: has_line(b, '&eSam leads the session again') and has_line(c, '&eSam leads the session again'), 5 + D / 50),
+       (chat_lines(b), chat_lines(c)))
+    ok(tag + 'LD Sam: "You came back to one-door and lead the session again"', wait(lambda: has_line(a, '&eYou came back to one-door and lead the session again'), 5), chat_lines(a))
+    ok(tag + 'LD Sam leads in every copy again', all(st(f)['session']['owner'] == st(a)['you'] for f in (a, b, c)))
+    c.evaluate('__blocksTogether.leave()'); time.sleep(1.5 + 2 * D / 1000)
+    ok(tag + 'LD someone else leaving changes no lead: no new line', sum('lead' in l for l in chat_lines(b, 8)) == 2, chat_lines(b, 8))
+    pg.screenshot(path=f'{A.out}-lead-{D}ms.png')
+
+RECIPE = {'generator': 'mandala', 'version': 1, 'seed': 4417, 'choices': {'family': 'garden', 'points': 8, 'palette': 'jade'}}
+STAND_IN = """(r) => { window.__entered = 0; window.__left = []; window.togetherPage = { recipe: function () { return r; },
+    entering: function () { window.__entered++; }, left: function (x) { window.__left.push(x); } }; }"""
+def run_recipe(pg, D):
+    # MT4, with a stand-in for Mandala's togetherPage (a page without one keeps building together as before)
+    tag = f'[{D} ms] '
+    if not A.worlds: raise Exception('recipe needs --worlds')
+    EXP = json.load(open(os.path.join(A.worlds, 'expected.json')))
+    pg.goto(f'{URL}/test-room.html?copies=2&delay={D}')
+    a, b = frames(pg)
+    if not wait(lambda: ready_alone(a) and ready_alone(b), 60): raise Exception('copies not ready')
+    time.sleep(1.5)
+    world_load(pg, 0, 'one-door.cw', True); wait(lambda: block(a, 20, 13, 30) in (67, 68), 20); time.sleep(1)
+    for f in (a, b): f.evaluate(STAND_IN, RECIPE)
+    wait(lambda: a.evaluate('__blocksTogether.start()') or st(a)['status'] != 'alone', 10)
+    ok(tag + 'RC Sam starts: his page is told before the game goes in (entering)', wait(lambda: in_session(a), 30) and a.evaluate('window.__entered') == 1)
+    ok(tag + "RC start carried the starter's recipe: the session holds it", st(a)['session']['recipe'] == RECIPE, st(a)['session'].get('recipe'))
+    wait(lambda: b.evaluate('__blocksTogether.join()') or st(b)['status'] != 'alone', 10)
+    ok(tag + "RC Robin joins; his copy knows the session's recipe too", wait(lambda: in_session(b), 40) and st(b)['session']['recipe'] == RECIPE,
+       st(b)['session'].get('recipe'))
+    pg.evaluate('addCopy()'); c = frames(pg)[2]
+    ok(tag + "RC Ada arrives in the room later: the copies' \"here\" tells her the recipe too",
+       wait(lambda: ready_alone(c) and (st(c)['session'] or {}).get('recipe') == RECIPE, 60 + D / 20), st(c)['session'] if ready_alone(c) else None)
+    b.evaluate('__blocksTogether.leave()')
+    ok(tag + 'RC Robin leaves: his page hears the recipe of the world he keeps (left)', wait(lambda: b.evaluate('window.__left') == [RECIPE], 10), b.evaluate('window.__left'))
+    g1 = EXP['two-gates']['gateways'][0]
+    pg.evaluate('(g) => { roomTrip = { uri: "at://test/two-gates", name: "Two gates", arrive: { box: g.box, axis: g.axis } }; roomWorlds["at://test/two-gates"] = "two-gates.cw"; }', g1)
+    a.evaluate('_Tile_TestMove(20.5, 13, 36.5, 0, 0)'); time.sleep(0.5)
+    walk_in(a, 20.5, 32.5, 30.5)
+    ok(tag + "RC after a gateway trip the session has no recipe (the next world's record keeps its own)",
+       wait(lambda: st(a)['session']['name'] == 'Two gates' and in_session(a) and st(a)['session']['recipe'] is None, 30 + D / 20), st(a)['session'])
+
 with sync_playwright() as p:
     br = p.chromium.launch(args=['--use-gl=swiftshader', '--enable-unsafe-swiftshader'])
     runs = [('1', run, d) for d in A.delays.split(',')] + [('2', run2, d) for d in A.delays.split(',')] + \
            [('3', run3, d) for d in A.delays.split(',')] + \
+           [('spread', run_spread, d) for d in A.delays.split(',')] + [('lead', run_lead, d) for d in A.delays.split(',')] + \
+           [('recipe', run_recipe, d) for d in A.delays.split(',')] + \
            [('cap', run_cap, d) for d in A.cap_delays.split(',')]
     for part, fn, D in runs:
         if part not in PARTS: continue
