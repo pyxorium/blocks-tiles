@@ -12,10 +12,12 @@
     }
   },
   "define": {
-    "uri": "at://did:plc:6vxjigxrqizmbo56gojxico3/games.atmosphere.define/thunderbird-blocks",
-    "cid": "bafyreidrv7qhdhf5uf74diviejcriu4pc45dozcdwb73rbjyvjjeb2o4ke",
-    "cover": "bafkreicjsnd6obweekymi52oj6hzk7egoevrhrvhbxiq2khtfyaettwifu",
-    "icon": "bafkreigrurdoty4twnqakqzcusgg36vul67i6a7onoa57dgjerrpctd5nu",
-    "publishedAt": "2026-12-10T07:29:22.787Z"
+    "thunderbird-blocks": {
+      "uri": "at://did:plc:6vxjigxrqizmbo56gojxico3/games.atmosphere.define/thunderbird-blocks",
+      "cid": "bafyreidrv7qhdhf5uf74diviejcriu4pc45dozcdwb73rbjyvjjeb2o4ke",
+      "cover": "bafkreicjsnd6obweekymi52oj6hzk7egoevrhrvhbxiq2khtfyaettwifu",
+      "icon": "bafkreigrurdoty4twnqakqzcusgg36vul67i6a7onoa57dgjerrpctd5nu",
+      "publishedAt": "2026-12-10T07:29:22.787Z"
+    }
   }
 }

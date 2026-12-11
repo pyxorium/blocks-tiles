@@ -17,14 +17,14 @@ A second tile, **Mandala Blocks** (`at://did:plc:6vxjigxrqizmbo56gojxico3/ing.da
 | `tiles/thunderbird/` | Thunderbird Blocks exactly as published: the page, the game (`ClassiCube.js`, `static/ClassiCube.wasm.bin`), the packs, the Soria Moria world, the music and sounds, `manifest.json`. Only a folder in `tiles/` is published (each holds only its tile's files). |
 | `build/` | Everything the tiles are made from: our patch to ClassiCube, the Python scripts that draw the packs, build the world and make the music and sounds, the page's source, the card pictures, and the checks. **`build/README.md` is the full guide.** |
 | `lexicons/` | `cafe.thunderbird.blocks.world`, published from thunderbird.cafe (since Mandala Blocks stage 4 with an optional `recipe`: where a rolled world came from). |
-| `scripts/`, `test/` | The lexicon publish script and its tests. |
+| `scripts/`, `test/` | The lexicon publish script, the [ATmosphere Games](https://atmosphere.games/) listing script (`publish-define.mjs`: Thunderbird Blocks, or Mandala Blocks with `--tile mandala`; listed under the developer, https://atmosphere.games/pyxorium.com/thunderbird-blocks and `/mandala-blocks`), and their tests. |
 | `tiles/mandala/` | Mandala Blocks as built at stage 3 (not published yet): the page with its generator, the game built with `CC_TILE_ROLL`, the Mandala, Storybook and Winter packs, the music and sounds, `manifest.json`. |
 | `mandala/` | Mandala Blocks' world generator (the page ships it as `mandala-gen.js`): `mandala/README.md`. |
-| `published.json` | What has been published (the lexicon's record and CID). |
+| `published.json` | What has been published: the lexicon's record and CID, and each listing under `define` by its record key. |
 
 ## ClassiCube
 
-The game is ClassiCube by UnknownShadow200, with our changes as one patch (`build/thunderbird-blocks-classicube.patch`). ClassiCube doesn't endorse these tiles. ClassiCube is under the BSD 3-clause licence. Its notice ships with the tile as `tiles/thunderbird/LICENSE-ClassiCube.txt`, and it begins:
+The game is ClassiCube by UnknownShadow200, with our changes as one patch (`build/thunderbird-blocks-classicube.patch`). These tiles are an independent project, not affiliated with or endorsed by ClassiCube. ClassiCube is under the BSD 3-clause licence. Its notice ships with the tile as `tiles/thunderbird/LICENSE-ClassiCube.txt`, and it begins:
 
 > Copyright (c) 2014 - 2024, UnknownShadow200. All rights reserved.
 
