@@ -112,17 +112,15 @@ test('published.json\'s "define": the single entry from before Dec 11 moves unde
   assert.deepEqual(defineByKey(undefined), {});
 });
 
-test('the repo\'s published.json is in the keyed shape, Thunderbird Blocks\' entry as published Dec 10', () => {
+test('the repo\'s published.json keeps each listing under "define" by its record key (both published Dec 11)', () => {
   const p = JSON.parse(readFileSync(new URL('../published.json', import.meta.url), 'utf8'));
-  assert.equal(p.define.uri, undefined);
-  assert.deepEqual(p.define['thunderbird-blocks'], {
-    uri: 'at://did:plc:6vxjigxrqizmbo56gojxico3/games.atmosphere.define/thunderbird-blocks',
-    cid: 'bafyreidrv7qhdhf5uf74diviejcriu4pc45dozcdwb73rbjyvjjeb2o4ke',
-    cover: 'bafkreicjsnd6obweekymi52oj6hzk7egoevrhrvhbxiq2khtfyaettwifu',
-    icon: 'bafkreigrurdoty4twnqakqzcusgg36vul67i6a7onoa57dgjerrpctd5nu',
-    publishedAt: '2026-12-10T07:29:22.787Z',
-  });
-  for (const [k, v] of Object.entries(p.define)) assert.ok(v.uri.endsWith('/' + k), k);
+  assert.equal(p.define.uri, undefined);                                  // not the single-entry shape from before Dec 11
+  assert.deepEqual(Object.keys(p.define).sort(), ['mandala-blocks', 'thunderbird-blocks']);
+  for (const [k, v] of Object.entries(p.define)) {
+    assert.equal(v.uri, `at://${ACCOUNT}/${COLLECTION}/${k}`, k);
+    for (const f of ['cid', 'cover', 'icon', 'publishedAt']) assert.equal(typeof v[f], 'string', `${k} ${f}`);
+  }
+  assert.ok(p.lexicons && p.account);                                     // the rest of the file kept
 });
 
 function server({ password = 'abcd-efgh-ijkl-mnop', sessionDid = ACCOUNT, existing = null, existingKey = RKEY, tile = true } = {}) {

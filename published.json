@@ -14,10 +14,17 @@
   "define": {
     "thunderbird-blocks": {
       "uri": "at://did:plc:6vxjigxrqizmbo56gojxico3/games.atmosphere.define/thunderbird-blocks",
-      "cid": "bafyreidrv7qhdhf5uf74diviejcriu4pc45dozcdwb73rbjyvjjeb2o4ke",
+      "cid": "bafyreidari2nrw4gkk4lpziakkourzfbvpb6sjsnl4be2njfskqqdvz6ea",
       "cover": "bafkreicjsnd6obweekymi52oj6hzk7egoevrhrvhbxiq2khtfyaettwifu",
       "icon": "bafkreigrurdoty4twnqakqzcusgg36vul67i6a7onoa57dgjerrpctd5nu",
-      "publishedAt": "2026-12-10T07:29:22.787Z"
+      "publishedAt": "2026-12-11T22:31:51.483Z"
+    },
+    "mandala-blocks": {
+      "uri": "at://did:plc:6vxjigxrqizmbo56gojxico3/games.atmosphere.define/mandala-blocks",
+      "cid": "bafyreiheiefdtvtbepz6jptlwvxdhv6f3khqhtduwif27neyqvlgfixqnu",
+      "cover": "bafkreifwe35khskd4v62xswac3k2aswyktalaqt6h3gjzzb5wihxszpysu",
+      "icon": "bafkreib72ge3i76sct55t7hq5gp2zah34bw6wsmvngqpov2kcw5sfnrd5e",
+      "publishedAt": "2026-12-11T22:30:18.292Z"
     }
   }
 }
