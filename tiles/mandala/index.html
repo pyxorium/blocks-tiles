@@ -11,6 +11,10 @@
   html, body { margin: 0; height: 100%; background: #1b2433; overflow: hidden; touch-action: none; overscroll-behavior: none; }
   /* the canvas fills the box at any shape; no border or padding, or mouse positions are off */
   #canvas { display: block; border: 0; padding: 0; width: 100%; height: 100%; background: #1b2433; touch-action: none; }
+  /* a long press on iOS is its text-selection gesture (not contextmenu): without these it selects the whole page and
+     shows the copy/paste bubble (himmel, Dec 11, on the mu iOS app); text boxes stay selectable for typing */
+  html, body, #canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  input, textarea { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
   #status { position: fixed; left: 8px; bottom: 6px; color: #cfd6e0; font: 12px system-ui, sans-serif; pointer-events: none; }
 </style>
 </head>

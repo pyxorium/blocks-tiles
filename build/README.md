@@ -318,6 +318,12 @@ the Foundry's `scripts/set-tile-screenshot.mjs`.
   second: it turned and tilted to a limit and stayed held). **`build/page/index.html` has the fix but the published Thunderbird Blocks (`tiles/thunderbird/`,
   version 7) doesn't yet:** a rebuild from these sources gives version 7 byte for byte except `index.html`, until
   Thunderbird Blocks is republished with it (version 8).
+- `check_long_press.py TILE_FOLDER [TILE_FOLDER ...]` (Mandala Blocks version 3, Dec 11; himmel's report: on iOS a tap
+  and hold brought up the copy/paste bubble and selected the whole tile): the page's CSS makes html, body and the canvas
+  unselectable with no callout (`user-select: none`, `-webkit-touch-callout: none`), and leaves `input` and `textarea`
+  selectable (the game's phone keyboard box), checked phone-sized and in a desktop window; version 2's page fails it.
+  iOS itself can't run here: the iPhone, or himmel, confirms. **`build/page-mandala/index.html` has the fix;
+  `build/page/index.html` (Thunderbird Blocks) doesn't yet: its version 9.**
 - **Building together (version 8, stages 1 and 2):** `check_together.py TILE OUT [--overlay DIR] [--delays 0,50,100,200]
   [--worlds WORLDS_DIR] [--parts 1,2,3,spread,lead,recipe,cap] [--cap-delays 0,100] [--break NAME]`: copies of the tile in the test room (below).
   **Mandala Blocks' round, stage 2 (Mandala Blocks only; the check tells the tiles apart by `mandala-gen.js`):** `mandala`
