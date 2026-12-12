@@ -1,0 +1,18 @@
+{
+  "lexicon": 1,
+  "id": "cafe.thunderbird.blocks.privateWorld",
+  "description": "A private block world: one space per world, its builder the authority, holding the world record and its gateways' signposts (and, if one is placed there, a tile). Made as a memberspace by Raku, its builder adding friends by handle, read-only; no public read, no allowed-apps list. Private, not secret: the account's host can still read it. Addresses look like at:space/{authority}/cafe.thunderbird.blocks.privateWorld/{skey}/{author}/{collection}/{rkey}.",
+  "defs": {
+    "main": {
+      "type": "space",
+      "key": "tid",
+      "title": "Private block world",
+      "description": "One private block world: the saved world (cafe.thunderbird.blocks.world), where its gateways lead (cafe.thunderbird.way.signpost, private like the world; they may lead out to public worlds or to the builder's other private worlds), and optionally a tile (ing.dasl.masl) kept with it. Its builder saves and shares it; people added can open and play it but not save over it. A public world can't have a gateway into a private one.",
+      "collections": [
+        "cafe.thunderbird.blocks.world",
+        "cafe.thunderbird.way.signpost",
+        "ing.dasl.masl"
+      ]
+    }
+  }
+}

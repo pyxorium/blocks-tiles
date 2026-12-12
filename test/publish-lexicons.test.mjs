@@ -8,15 +8,23 @@ import { runPublish, readLexicons, ACCOUNT, SCHEMA, PUBLISHED_FILE, TXT } from '
 
 const PDS = 'https://fibercap.us-west.host.bsky.network';
 const ID = 'cafe.thunderbird.blocks.world';
+// Private worlds (claude/blocks-private-worlds-notes.md, PW1 to PW9; stage 1, Dec 2026): two space types and the two
+// records of the list space, published before Raku's grown permission set (cafe.thunderbird.authRaku).
+const WORLD_SPACE = 'cafe.thunderbird.blocks.privateWorld';
+const INDEX_SPACE = 'cafe.thunderbird.blocks.worldIndex';
+const WORLD_REF = 'cafe.thunderbird.blocks.worldRef';
+const SHARED_REF = 'cafe.thunderbird.blocks.sharedWorldRef';
+const IDS = [WORLD_SPACE, SHARED_REF, ID, INDEX_SPACE, WORLD_REF];   // sorted by file name, the order they're published in
+const lex = (id) => readLexicons().find((l) => l.id === id);
 
-test('the lexicons: cafe.thunderbird.blocks.world, nothing else, from thunderbird.cafe', () => {
-  assert.deepEqual(readLexicons().map((l) => l.id), [ID]);
+test('the lexicons: the world, and since private worlds the two space types and the list\'s two records, from thunderbird.cafe', () => {
+  assert.deepEqual(readLexicons().map((l) => l.id), IDS);
   assert.equal(TXT, '_lexicon.blocks');
   assert.equal(ACCOUNT, 'did:plc:6vxjigxrqizmbo56gojxico3');
 });
 
 test('the lexicon: W8 (claude/classicube-round7-notes.md)', () => {
-  const l = readLexicons()[0];
+  const l = lex(ID);
   const m = l.defs.main;
   assert.equal(m.type, 'record');
   assert.equal(m.key, 'tid');
@@ -49,7 +57,7 @@ test('the lexicon: W8 (claude/classicube-round7-notes.md)', () => {
 });
 
 test("the world's pack (round 8, claude/classicube-round8-notes.md, Open: DECIDED): one optional field, an open union", () => {
-  const l = readLexicons()[0];
+  const l = lex(ID);
   const pack = l.defs.main.record.properties.pack;
   assert.ok(!l.defs.main.record.required.includes('pack'), 'optional: worlds saved before round 8 stay valid');
   assert.equal(pack.type, 'union');
@@ -66,7 +74,7 @@ test("the world's pack (round 8, claude/classicube-round8-notes.md, Open: DECIDE
 });
 
 test("the world's gateways (round 9, claude/classicube-round9-notes.md, G2): optional, at most 64, named, with a box and a kind", () => {
-  const l = readLexicons()[0];
+  const l = lex(ID);
   const rec = l.defs.main.record;
   for (const k of ['gateways', 'lastGateway']) assert.ok(!rec.required.includes(k), `${k} optional: worlds saved before round 9 stay valid`);
   const g = rec.properties.gateways;
@@ -90,7 +98,7 @@ test("the world's gateways (round 9, claude/classicube-round9-notes.md, G2): opt
 });
 
 test("the world's recipe (Mandala Blocks stage 4, claude/mandala-blocks-notes.md, S4-1): optional, generic, the generator's own choices", () => {
-  const l = readLexicons()[0];
+  const l = lex(ID);
   const rec = l.defs.main.record;
   assert.ok(!rec.required.includes('recipe'), 'optional: every world saved so far stays valid');
   assert.deepEqual([rec.properties.recipe.type, rec.properties.recipe.ref], ['ref', '#recipe']);
@@ -112,6 +120,63 @@ test("the world's recipe (Mandala Blocks stage 4, claude/mandala-blocks-notes.md
   for (const k of Object.keys(start)) assert.ok(r.properties[k], k);
   for (const k of r.required) assert.ok(k in start, k);
   assert.ok(start.seed >= seed.minimum && start.seed <= seed.maximum);
+});
+
+test('the private-world space (PW1, PW5, PW8): one per world, keyed by a TID, holding the world, its signposts and a tile', () => {
+  const l = lex(WORLD_SPACE);
+  const m = l.defs.main;
+  assert.equal(m.type, 'space');
+  assert.equal(m.key, 'tid', 'one space per world (PW2)');
+  assert.equal(m.title, 'Private block world', 'what the sign-in screen shows');
+  assert.ok(m.title.length <= 64);
+  assert.deepEqual(m.collections, [ID, 'cafe.thunderbird.way.signpost', 'ing.dasl.masl']);
+  assert.deepEqual(Object.keys(m).sort(), ['collections', 'description', 'key', 'title', 'type'], "a space type's fields only (the policy is chosen when Raku makes the space)");
+  assert.ok(/Private, not secret/.test(l.description), "PW7's line");
+});
+
+test("the list space (PW2, PW9): one per account, key self, holding your worlds' entries and the ones shared with you", () => {
+  const m = lex(INDEX_SPACE).defs.main;
+  assert.equal(m.type, 'space');
+  assert.equal(m.key, 'literal:self');
+  assert.ok(m.title && m.title.length <= 64);
+  assert.deepEqual(m.collections, [WORLD_REF, SHARED_REF]);
+});
+
+test("a world's entry in your list (worldRef): the world's address, a copy of its title, picture and tile", () => {
+  const l = lex(WORLD_REF);
+  const m = l.defs.main;
+  assert.deepEqual([m.type, m.key], ['record', 'tid'], "its key the world's space key");
+  assert.deepEqual(m.record.required, ['world', 'title', 'createdAt']);
+  const p = m.record.properties;
+  assert.deepEqual(Object.keys(p), ['world', 'title', 'poster', 'tile', 'createdAt', 'updatedAt']);
+  assert.deepEqual([p.world.type, p.world.format], ['string', 'at-uri'], 'an at:space/… address');
+  const w = lex(ID).defs.main.record.properties;
+  assert.deepEqual([p.title.minLength, p.title.maxLength, p.title.maxGraphemes], [w.title.minLength, w.title.maxLength, w.title.maxGraphemes], "the world record's title limits");
+  assert.equal(p.poster.ref, `${ID}#poster`, "the world's own picture def");
+  assert.ok(lex(ID).defs.poster, 'which exists');
+  assert.equal(p.tile.ref, 'com.atproto.repo.strongRef');
+  for (const k of ['createdAt', 'updatedAt']) assert.equal(p[k].format, 'datetime', k);
+});
+
+test("a shared world's entry (sharedWorldRef, PW9): the address the Copy link carried, who shared it, when first opened", () => {
+  const m = lex(SHARED_REF).defs.main;
+  assert.deepEqual([m.type, m.key], ['record', 'tid']);
+  assert.deepEqual(m.record.required, ['world', 'sharedBy', 'firstOpenedAt']);
+  const p = m.record.properties;
+  assert.deepEqual(Object.keys(p), ['world', 'sharedBy', 'title', 'firstOpenedAt', 'lastOpenedAt']);
+  assert.equal(p.world.format, 'at-uri');
+  assert.equal(p.sharedBy.format, 'did', 'the authority: DIDs only in space addresses');
+  assert.equal(p.poster, undefined, "no picture: a blob from someone else's account can't be named here");
+  for (const k of ['firstOpenedAt', 'lastOpenedAt']) assert.equal(p[k].format, 'datetime', k);
+});
+
+test("an at:space/… address fits the entries' world field, and every collection a space declares is a lexicon here or a known one", () => {
+  const did = 'did:plc:rqbqpaaluty5v47jwciowpik';
+  const addr = `at:space/${did}/${WORLD_SPACE}/3n4cxyzabcd22/${did}/${ID}/3n4cxyzabcd22`;
+  // the shape stage 0 (d) found (atproto.com/specs/space): authority, space type, space key, author, collection, record key
+  assert.match(addr, /^at:space\/did:[a-z]+:[^/]+\/[a-zA-Z.]+\/[A-Za-z0-9._:~-]+\/did:[a-z]+:[^/]+\/[a-zA-Z.]+\/[A-Za-z0-9._:~-]+$/);
+  const known = new Set([...IDS, 'cafe.thunderbird.way.signpost', 'ing.dasl.masl']);
+  for (const id of [WORLD_SPACE, INDEX_SPACE]) for (const c of lex(id).defs.main.collections) assert.ok(known.has(c), `${id}: ${c}`);
 });
 
 test('a lexicon outside the blocks family is refused', () => {
@@ -155,7 +220,7 @@ test('a dry run shows what would be published and writes nothing', async () => {
   let wrote = false;
   const r = await runPublish({ fetchImpl: s.fetchImpl, log: quiet, dryRun: true, env: {}, readPublished: () => ({}), writePublished: () => { wrote = true; },
     ask: () => assert.fail('no questions in a dry run'), askHidden: () => assert.fail('no password in a dry run') });
-  assert.deepEqual(r.due, [ID]);
+  assert.deepEqual(r.due, IDS);
   assert.equal(wrote, false);
   assert.ok(!s.calls.some((c) => c.method === 'POST'));
 });
@@ -168,8 +233,8 @@ test('publishing: the password from $env:BSKY_APP_PASSWORD, one record keyed by 
     writePublished: (o) => { saved = o; }, ask: async () => 'y', askHidden: () => assert.fail('the password came from the environment'), now: () => '2026-11-28T12:00:00.000Z' });
   assert.equal(r.changed, true);
   const puts = s.calls.filter((c) => c.path.endsWith('putRecord'));
-  assert.equal(puts.length, 1);
-  const put = puts[0];
+  assert.deepEqual(puts.map((c) => c.body.rkey), IDS, 'each lexicon once, keyed by its NSID');
+  const put = puts.find((c) => c.body.rkey === ID);
   assert.equal(put.body.rkey, ID);
   assert.equal(put.body.collection, SCHEMA);
   assert.equal(put.body.repo, ACCOUNT);
@@ -177,7 +242,7 @@ test('publishing: the password from $env:BSKY_APP_PASSWORD, one record keyed by 
   assert.equal(put.auth, 'Bearer jwt');
   const entry = saved.lexicons[ID];
   assert.equal(entry.uri, `at://${ACCOUNT}/${SCHEMA}/${ID}`);
-  assert.equal(entry.text, JSON.stringify(readLexicons()[0]));
+  assert.equal(entry.text, JSON.stringify(lex(ID)));
   assert.ok(lines.some((l) => l.includes('_lexicon.blocks')), 'it reminds about the TXT record');
 
   // again, unchanged: nothing to do, no password asked
@@ -185,7 +250,7 @@ test('publishing: the password from $env:BSKY_APP_PASSWORD, one record keyed by 
     ask: () => assert.fail('nothing to ask'), askHidden: () => assert.fail('nothing to ask') });
   assert.equal(r2.changed, false);
   // a changed text is published again
-  const old = { lexicons: { [ID]: { ...entry, text: '{"old":1}' } } };
+  const old = { lexicons: { ...saved.lexicons, [ID]: { ...entry, text: '{"old":1}' } } };
   const r3 = await runPublish({ fetchImpl: server().fetchImpl, log: quiet, dryRun: true, env: {}, readPublished: () => old, ask: quiet, askHidden: quiet });
   assert.deepEqual(r3.due, [ID]);
 });

@@ -1,5 +1,6 @@
-// Publishes Thunderbird Blocks' lexicons (lexicons\*.json, today cafe.thunderbird.blocks.world: a saved block world;
-// claude/classicube-round7-notes.md, W8 and W9) from thunderbird.cafe. Copied from the video-tracks repo's
+// Publishes Thunderbird Blocks' lexicons (lexicons\*.json: cafe.thunderbird.blocks.world, a saved block world,
+// claude/classicube-round7-notes.md, W8 and W9; since private worlds, the space types .privateWorld and .worldIndex and the
+// list's records .worldRef and .sharedWorldRef, claude/blocks-private-worlds-notes.md) from thunderbird.cafe. Copied from the video-tracks repo's
 // scripts/publish-lexicons.mjs (Dec 7 2026). Run from C:\thunderbird-cafe\thunderbird-blocks (Node 22, no packages needed):
 //
 //   node scripts/publish-lexicons.mjs              publish each lexicon that is new or changed
@@ -70,7 +71,7 @@ export async function runPublish({ fetchImpl = fetch, ask, askHidden, log = cons
   log(`\nAccount: @${handle} (${ACCOUNT}), server ${pds}`);
   if (!due.length) { log('\nThe lexicons are already published as they are (see published.json). Nothing to do.'); return { changed: false, due: [] }; }
   log('\nThis will publish:');
-  for (const l of due) log(`  - the lexicon ${l.id}, as ${SCHEMA}/${l.id}${had[l.id] ? ' (changed)' : ' (new)'}`);
+  for (const l of due) log(`  - the ${l.defs.main.type === 'space' ? 'space type' : 'lexicon'} ${l.id}, as ${SCHEMA}/${l.id}${had[l.id] ? ' (changed)' : ' (new)'}`);
   log('It is public. Nothing else in the account is touched.');
   if (dryRun) { log('\nDry run: nothing was written.'); return { changed: false, due: due.map((l) => l.id) }; }
 
