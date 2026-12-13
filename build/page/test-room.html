@@ -36,7 +36,10 @@
 // the third, by default), the Builder each copy picked last (remembered here as Raku will per browser), the owner's
 // gateway trip (session-trip, to window.roomTrip), each copy's world-fetch (window.roomWorlds: an address -> a file in
 // serve_room.py's --worlds folder, served at /room-worlds/) and save-quietly (window.roomSaveOk); stage 3: a saved world
-// recorded (window.roomRecorded).
+// recorded (window.roomRecorded); private worlds stage 3: may-join answered from window.roomAccess (an address -> the
+// copies, by number from 0, whose host may open it; roomAccessBy names its builder), a private world's world-fetch
+// refused with reason 'private' for anyone else, window.roomTell(copy, payload) for a host's own message (session-
+// remove), and each copy's hello kept in window.roomHellos.
 // Address: /test-room.html?copies=2&delay=100&names=Sam,Robin,Ada&typed=3  (served by build/serve_room.py)
 var Q = new URLSearchParams(location.search);
 var NAMES = (Q.get('names') || 'Sam,Robin,Ada,Kit,Lee,Max,Jo,Bo').split(',');
@@ -47,6 +50,10 @@ window.roomWorlds = {};        // address -> file name in /room-worlds/
 window.roomSaveOk = true;      // save-quietly's answer
 window.roomRecorded = null;    // stage 3: world-saved answered with world-recorded { uri, title, inPlace }
 window.roomBlocks = [];        // the blocks messages the copies sent up: { copy, kind, payload }
+window.roomAccess = {};        // private worlds stage 3: an at:space/... address -> [copy numbers whose host can open it]
+window.roomAccessBy = 'Sam';   // the private world's builder, as may-join names them
+window.roomAccessMs = 200;     // how long the host takes to answer may-join
+window.roomHellos = [];        // each copy's blocks hello: { copy, payload }
 var delay = Math.max(0, Math.min(2000, Number(Q.get('delay')) || 0));
 document.getElementById('delay').value = delay;
 document.getElementById('delay').onchange = function (e) { delay = Math.max(0, Math.min(2000, Number(e.target.value) || 0)); };
@@ -103,7 +110,11 @@ window.addEventListener('message', function (ev) {
   var d = ev.data, p = d.payload;
   if (d.action === B_UP && p && p.kind !== 'hello') roomBlocks.push({ copy: c.i, kind: p.kind, payload: p });
   function down(payload) { ev.source.postMessage({ action: B_DOWN, payload: payload }, '*'); }
-  if (d.action === B_UP && p && p.kind === 'hello') {
+  if (d.action === B_UP && p && p.kind === 'hello') roomHellos.push({ copy: c.i, payload: p });
+  function allowed(uri) { return (roomAccess[uri] || []).indexOf(c.i) >= 0; }
+  if (d.action === B_UP && p && p.kind === 'may-join') {
+    setTimeout(function () { down({ kind: 'may-join', uri: p.uri, ok: allowed(p.uri), by: roomAccessBy }); }, roomAccessMs);
+  } else if (d.action === B_UP && p && p.kind === 'hello') {
     var w = { kind: 'welcome', username: c.name, signedIn: TYPED.indexOf(c.i + 1) < 0, host: 'raku', worlds: true };   // (worlds: as Raku's, stage 3)
     if (c.builder) w.builder = c.builder;
     down(w);
@@ -116,6 +127,7 @@ window.addEventListener('message', function (ev) {
     }, 200);
   } else if (d.action === B_UP && p && p.kind === 'world-fetch') {
     var file = roomWorlds[p.uri];
+    if (/^at:space\//.test(p.uri) && !allowed(p.uri)) { down({ kind: 'world-fetch-failed', uri: p.uri, reason: 'private' }); return; }
     if (!file) { down({ kind: 'world-fetch-failed', uri: p.uri }); return; }
     fetch('/room-worlds/' + encodeURIComponent(file)).then(function (r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
       .then(function (b) { down({ kind: 'world-fetched', uri: p.uri, name: file.replace(/\.cw$/, ''), bytes: b }); },
@@ -163,6 +175,7 @@ function addCopy() {
 }
 function api(c) { return (c.frame.contentWindow && c.frame.contentWindow.__blocksTogether) || { start: function () {}, join: function () {}, leave: function () {} }; }
 function leaveRoom(i) { var c = copies[i]; if (!c || c.gone) return; c.gone = true; c.frame.closest('.copy').style.opacity = 0.4; presence([]); }
+window.roomTell = function (i, payload) { copies[i].frame.contentWindow.postMessage({ action: B_DOWN, payload: payload }, '*'); };
 window.addCopy = addCopy; window.leaveRoom = leaveRoom; window.setDelay = function (ms) { delay = ms; document.getElementById('delay').value = ms; };
 document.getElementById('add').onclick = addCopy;
 for (var k = 0, n = Math.max(1, Math.min(8, Number(Q.get('copies')) || 2)); k < n; k++) addCopy();

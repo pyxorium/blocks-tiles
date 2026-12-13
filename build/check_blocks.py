@@ -142,6 +142,7 @@ with sync_playwright() as p:
         ctx.close()
     paths = sorted({u[len(base):] for u in [base + s for s in served]})
     want = sorted({'/', '/tile-host.js', '/ClassiCube.js', '/static/ClassiCube.wasm.bin', '/static/packs/storybook.zip.bin', '/static/packs/winter.zip.bin',
+                   '/static/packs/mandala.zip.bin',   # (version 9: every blocks tile carries every pack, MT6)
                    '/static/soria-moria.cw.bin',
                    '/static/sounds.bin'} | {f'/static/music/{k}-{i}.ogg.bin' for k in ('folk', 'ambient') for i in (1, 2, 3)})
     ok('only the tile\'s own files requested', set(p.split('?')[0] for p in served) <= set(want) | {'/index.html'},

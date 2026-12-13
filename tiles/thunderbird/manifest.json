@@ -1,7 +1,7 @@
 {
   "name": "Thunderbird Blocks",
   "short_name": "Tbird Blocks",
-  "description": "A little block-building world to wander and build in. You start on a dark hill; far, far away on the last ridge, something gold is glittering. Built on ClassiCube by UnknownShadow200 (BSD licence; ClassiCube doesn't endorse this tile). Art, world, music and sounds CC0.",
+  "description": "A little block-building world to wander and build in. You start on a dark hill; far, far away on the last ridge, something gold is glittering. Built on ClassiCube by UnknownShadow200 (BSD licence; an independent project, not affiliated with or endorsed by ClassiCube). Art, world, music and sounds CC0.",
   "categories": [
     "games"
   ],
@@ -67,6 +67,9 @@
       "content-type": "application/octet-stream"
     },
     "/static/music/folk-3.ogg.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/packs/mandala.zip.bin": {
       "content-type": "application/octet-stream"
     },
     "/static/packs/storybook.zip.bin": {

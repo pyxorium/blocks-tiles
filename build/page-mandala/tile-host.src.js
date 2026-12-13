@@ -929,6 +929,6 @@
   window.addEventListener('touchstart', takeFocus, { capture: true, passive: true });
 
   // Say hello; start offline if nobody answers in time.
-  post('hello', { v: 1 });
+  post('hello', { v: 1, together: 2 });   // together: 2: this page keeps private worlds' gate (private worlds stage 3)
   setTimeout(start, host ? WELCOME_WAIT_MS : 0);
 })();

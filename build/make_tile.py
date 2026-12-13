@@ -19,7 +19,8 @@ Usage: python3 make_tile.py OUT_DIR --cc CLASSICUBE_DIR --pack PACK_DIR [--winte
   --tile          thunderbird (the default) or mandala: the manifest's name and words, and the art licence's
   --game          the game's file names in CLASSICUBE_DIR (default ClassiCube: ClassiCube.js, ClassiCube.wasm;
                   Mandala Blocks: ClassiCube-roll, from misc/makefiles/webtile-roll.mk); shipped as ClassiCube.js
-  MANDALA_PACK_DIR make_pack.py's output for the Mandala pack; shipped as static/packs/mandala.zip.bin
+  MANDALA_PACK_DIR make_pack.py's output for the Mandala pack; shipped as static/packs/mandala.zip.bin (Thunderbird
+                  Blocks too since version 9: every blocks tile carries every pack, MT6)
   --generator     mandala/mandala.js, shipped as mandala-gen.js: the same text made a plain script (each
                   "export " taken off the start of its line, wrapped so it sets window.MandalaGen), because a
                   tile's frame may refuse a module's request (modules are fetched with CORS)
@@ -57,7 +58,7 @@ copy(os.path.join(a.page, 'tile-host.js'), 'tile-host.js')
 copy(os.path.join(a.cc, a.game + '.js'), 'ClassiCube.js')
 labelled(os.path.join(a.cc, a.game + '.wasm'), 'static/ClassiCube.wasm.bin')
 os.makedirs(os.path.join(OUT, 'static', 'packs'))
-if MANDALA: labelled(os.path.join(a.mandala_pack, 'default.zip'), 'static/packs/mandala.zip.bin')
+if a.mandala_pack: labelled(os.path.join(a.mandala_pack, 'default.zip'), 'static/packs/mandala.zip.bin')   # Thunderbird Blocks too since version 9 (MT6)
 labelled(os.path.join(a.pack, 'default.zip'), 'static/packs/storybook.zip.bin')
 if a.winter: labelled(os.path.join(a.winter, 'default.zip'), 'static/packs/winter.zip.bin')
 if a.world: labelled(a.world, 'static/soria-moria.cw.bin')
@@ -164,7 +165,7 @@ manifest = {
     'short_name': 'Tbird Blocks',
     'description': ('A little block-building world to wander and build in. You start on a dark hill; '
                     'far, far away on the last ridge, something gold is glittering. '
-                    'Built on ClassiCube by UnknownShadow200 (BSD licence; ClassiCube doesn\'t endorse this tile). '
+                    'Built on ClassiCube by UnknownShadow200 (BSD licence; an independent project, not affiliated with or endorsed by ClassiCube). '
                     'Art, world, music and sounds CC0.'),
     'categories': ['games'],
     'sizing': {'width': 960, 'height': 540, 'minWidth': 480, 'minHeight': 270},

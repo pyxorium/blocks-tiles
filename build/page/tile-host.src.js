@@ -115,7 +115,8 @@
   // The first is also the base every pack is laid over (the game's texpacks/default.zip, hidden in that list).
   var PACKS = [
     { id: 'storybook', file: 'Storybook.zip', path: 'static/packs/storybook.zip.bin' },
-    { id: 'winter',    file: 'Winter.zip',    path: 'static/packs/winter.zip.bin' }
+    { id: 'winter',    file: 'Winter.zip',    path: 'static/packs/winter.zip.bin' },
+    { id: 'mandala',   file: 'Mandala.zip',   path: 'static/packs/mandala.zip.bin' }   // version 9: every blocks tile carries every pack (MT6)
   ];
   function packById(id)     { for (var i = 0; i < PACKS.length; i++) if (PACKS[i].id === id) return PACKS[i]; return null; }
   function packByFile(file) {
@@ -738,6 +739,6 @@
   window.addEventListener('touchstart', takeFocus, { capture: true, passive: true });
 
   // Say hello; start offline if nobody answers in time.
-  post('hello', { v: 1 });
+  post('hello', { v: 1, together: 2 });   // together: 2: this page keeps private worlds' gate (private worlds stage 3)
   setTimeout(start, host ? WELCOME_WAIT_MS : 0);
 })();

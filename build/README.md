@@ -39,6 +39,24 @@ What the patch changes (every change is marked "Block sandbox tile" or "Thunderb
   (`Tile_GrabInit`, called from `Tile_RollInit`), and a press for a pointer it still holds starts afresh there. **The
   right stick slower:** `GRAB_PAD_DEG` 1.20 to 0.77 (a gentle push, 0.15, turns about 45 degrees a second instead of 72;
   the web build scales the stick by 8, so a full push is much faster than the old comment's "about 70 a second").
+- Private worlds stage 3 (Raku's, Dec 13; `claude/blocks-private-worlds-stage3-scope.md`, S3-1 to S3-8; the page only, in
+  `together.js`, both tiles; no game rebuild): **a session on a private world** (its address an `at:space/…` one): before
+  joining, the copy asks its own host (`may-join { uri }` → `{ uri, ok, by }`); until it says yes the world isn't named
+  ("pyxorium is building in a private world", no "Esc > Join" line), the Join screen says "This world is private" with
+  Join greyed, and "Sam saved …" passes that copy by; opening the Join screen asks again (added meanwhile). A gateway trip
+  into a private world names it only for copies let in, and a copy whose host can't fetch it (`world-fetch-failed` with
+  `reason: 'private'`) plays on alone: "The session went into a private world you weren't added to. You're building alone
+  here now." `session-info { in, uri, starter, lead, members }` to the host when it changes; `session-remove { name }` from
+  the host: the session's owner removes a signed-in builder of that name. The hello says `together: 2`. **The
+  session-address fix** (Mandala's stage 3 finding): a session started on a world never saved learns its address when its
+  owner first saves it (`saved` with `first: true`; never a private address). `check_together.py`: parts `private` (three
+  copies) and `address`, breakages `no-gate`, `no-private-trip`, `no-ask-again`, `no-address`; the test room answers
+  `may-join` from `window.roomAccess`. **The 200 ms arrival race** (BT19; seen in the full runs since stage 2, "Ada too
+  arrives apart … not where Robin stands"): someone who joined just before may not have said where they stand yet, so a
+  newcomer works out their spot as their copy did, in the order they joined (`arrivalFor`); part 2 at 200 ms passes on
+  both tiles. Rode along (Thunderbird Blocks version 9, page-only): the Mandala pack (`check_blocks.py` expects its file),
+  the iOS long-press CSS, and the ClassiCube line "an independent project, not affiliated with or endorsed by ClassiCube"
+  (Mandala's `index.html` too).
 - Building together, stage 3 (Raku and rooms, BT26 and BT27; Dec 9; the page only, the patch unchanged): `world-saved`
   gains `uri` (in a session, the session's world); `world-recorded { uri, title, inPlace }` from the host: a save in place
   of the session's own world becomes the event `{ t: 'saved', w, uri, title }`, a yellow "Sam saved Storybook Cove" in every

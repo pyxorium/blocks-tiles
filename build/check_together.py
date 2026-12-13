@@ -2,7 +2,8 @@
 room build in one world. Any blocks tile whose game is built with CC_TILE_TOGETHER (both pages share build/together.js).
 
 Usage: python3 -I check_together.py TILE_DIR OUT_PREFIX [--overlay DIR] [--delays 0,50,100,200] [--break NAME]
-                                    [--worlds WORLDS_DIR] [--parts 1,2,3,spread,lead,recipe,mandala,cap] [--cap-delays 0,100]
+                                    [--worlds WORLDS_DIR] [--parts 1,2,3,spread,lead,recipe,mandala,private,address,cap]
+                                    [--cap-delays 0,100]
   TILE_DIR   a tile folder built with the CC_TILE_TOGETHER game (make_tile.py, or version 7's files with the new
              ClassiCube.js, static/ClassiCube.wasm.bin, tile-host.js and index.html in --overlay)
   --delays   the test room's delay per hop (ms), one full run each (Pong's P19: copy 1 plays the room's host)
@@ -21,7 +22,11 @@ Usage: python3 -I check_together.py TILE_DIR OUT_PREFIX [--overlay DIR] [--delay
              only, stage 2: MT2 and MT3, the pause menu's buttons clicked where they are drawn: Build together under
              the New world row, View from above and New world alone, New world greyed in a session and View from above
              still opening, for that player alone, the touch "..." screen's button; the other parts run on Mandala
-             Blocks too); 1, 2, 3, spread, lead, recipe and mandala at every delay in --delays, cap at --cap-delays
+             Blocks too); private (Raku's private worlds stage 3, S3-1 to S3-8: a session on a private world, a
+             copy whose host can't open it kept out and not told the title, Join back once added, a trip into a
+             private world leaving her behind, session-info and session-remove for the host; three copies);
+             address (S3-6: a session started on a world never saved learns its address when its owner saves it);
+             1, 2, 3, spread, lead, recipe, mandala, private and address at every delay in --delays, cap at --cap-delays
 The test room (page/test-room.html, served by serve_room.py on the tile's own origin) relays the rooms' `live` envelope
 in one order with the L6 limits; the checks press the tile's stage 1 hook (window.__blocksTogether) and read the games
 through the patch's test exports (Tile_TestGetBlock, Tile_TestOther, Tile_TestWorldSum, Tile_TestEnv, ...)."""
@@ -33,7 +38,7 @@ from playwright.sync_api import sync_playwright
 ap = argparse.ArgumentParser()
 ap.add_argument('tile'); ap.add_argument('out')
 ap.add_argument('--overlay'); ap.add_argument('--delays', default='0,50,100,200'); ap.add_argument('--break', dest='brk')
-ap.add_argument('--worlds'); ap.add_argument('--parts', default='1,2,3,spread,lead,recipe,mandala,cap'); ap.add_argument('--cap-delays', default='0,100')
+ap.add_argument('--worlds'); ap.add_argument('--parts', default='1,2,3,spread,lead,recipe,mandala,private,address,cap'); ap.add_argument('--cap-delays', default='0,100')
 A = ap.parse_args()
 PARTS = A.parts.split(',')
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -95,6 +100,15 @@ BREAKS = {
     'no-spread': ('tile-host.js', "        if (spread) trySpread(pos);\n", ""),
     # the lead changes quietly
     'no-lead': ('tile-host.js', "      if (leadId && o !== leadId) {", "      if (false) {"),
+    # ---- private worlds stage 3 (S3-1 to S3-8) ----
+    # no gate: anyone in the room joins a private session and sees its name
+    'no-gate': ('tile-host.js', "    function canSee() { return !S || accessOf(S.uri) === 'yes'; }", "    function canSee() { return true; }"),
+    # someone left behind by a trip into a private world told only "Couldn't follow ..."
+    'no-private-trip': ('tile-host.js', "      if (reason === 'private') note(", "      if (false) note("),
+    # Ada added meanwhile: the Join screen never asks again
+    'no-ask-again': ('tile-host.js', "        if (ui.screen === 'join' && sessionPrivate()) askAccess(S.uri, true);", ""),
+    # S3-6: the session never learns the address of a world first saved in it (Mandala's stage 3 finding)
+    'no-address': ('tile-host.js', "        else if (!S.uri && live.you === ownerId() && !isPrivateUri(m.uri)) sendSoon(", "        else if (false) sendSoon("),
     # the recipe not sent with the session (MT4)
     'no-recipe': ('tile-host.js', "      if (r) m.recipe = r;\n      sendSoon(m);", "      sendSoon(m);"),
     # ---- Mandala Blocks' round, stage 2 (Mandala Blocks only) ----
@@ -544,6 +558,132 @@ def run3(pg, D):
        a.evaluate('_Tile_SaveWorld()') == 0)
     ok(tag + 'S3 session-state: out again after Leave', wait(lambda: [m['in'] for m in blocks_up(pg, 1, 'session-state')][-1:] == [False], 10))
 
+PRIV = 'at:space/did:plc:sam/cafe.thunderbird.blocks.privateWorld/k1/did:plc:sam/cafe.thunderbird.blocks.world/r1'
+PRIV2 = 'at:space/did:plc:sam/cafe.thunderbird.blocks.privateWorld/k2/did:plc:sam/cafe.thunderbird.blocks.world/r2'
+def world_load_uri(pg, i, name, own, uri, title):   # as world_load, with the world's address (and the name it's saved under)
+    b = list(open(os.path.join(A.worlds, name), 'rb').read())
+    pg.evaluate("""(a) => { var f = document.querySelectorAll('#copies iframe')[a[0]];
+        f.contentWindow.postMessage({ action: 'tiles-protocol-down-blocks-payload', payload: { kind: 'world-load',
+          name: a[1], bytes: new Uint8Array(a[2]).buffer, own: a[3], uri: a[4] } }, '*'); }""", [i, title + '.cw', b, own, uri])
+def run_private(pg, D):
+    """Private worlds stage 3 (S3-1 to S3-8): a session on a private world (an at:space/... address). Sam's and Robin's
+    hosts can open it, Ada's can't: her copy shows no title and no way in, Join rests ("This world is private"), "Sam
+    saved ..." passes her by; added meanwhile, Join comes back. A trip into a private world Robin's host can open and
+    Ada's can't: her warning names no title, and she stays behind, told why. session-info for the host; session-remove
+    from the host takes a signed-in builder out (only the session's owner acts on it). The hello says together: 2."""
+    tag = f'[{D} ms] '
+    if not A.worlds: raise Exception('private needs --worlds')
+    EXP = json.load(open(os.path.join(A.worlds, 'expected.json')))
+    pg.goto(f'{URL}/test-room.html?copies=3&delay={D}&typed=9')   # all three signed in (Ada's name checks the remove-by-name rule)
+    a, b, c = frames(pg)
+    ok(tag + 'PV three copies in the room, playing alone', wait(lambda: all(ready_alone(f) for f in (a, b, c)), 90))
+    ok(tag + 'PV every hello says the page keeps the gate (together: 2)',
+       sorted(h['copy'] for h in pg.evaluate('roomHellos') if h['payload'].get('together') == 2)[:3] == [0, 1, 2], pg.evaluate('roomHellos'))
+    time.sleep(1.5)
+    pg.evaluate('(u) => { roomAccess[u] = [0, 1]; }', PRIV)
+    world_load_uri(pg, 0, 'one-door.cw', True, PRIV, 'Secret Cove')
+    ok(tag + 'PV Sam opens his private world', wait(lambda: block(a, 20, 13, 30) in (67, 68), 20))
+    time.sleep(1)
+    wait(lambda: a.evaluate('__blocksTogether.start()') or st(a)['status'] != 'alone', 10)
+    ok(tag + 'PV Sam starts: the session is private (its address an at:space/... one)',
+       wait(lambda: in_session(a), 40) and st(a)['session']['uri'] == PRIV and st(a)['session']['private'], st(a)['session'])
+    ok(tag + "PV Sam's copy doesn't ask its host about his own world", not blocks_up(pg, 0, 'may-join'), blocks_up(pg, 0, 'may-join'))
+    ok(tag + "PV session-info to Sam's host: in, the address, he started and leads, who's building",
+       wait(lambda: (blocks_up(pg, 0, 'session-info') or [{}])[-1] == {'kind': 'session-info', 'in': True, 'uri': PRIV, 'starter': True, 'lead': True,
+                                                                   'members': [{'name': 'Sam', 'signed': True, 'you': True}]}, 5),
+       blocks_up(pg, 0, 'session-info')[-1:])
+    ok(tag + "PV Robin's and Ada's copies ask their own hosts (may-join, the address)",
+       wait(lambda: [m['uri'] for m in blocks_up(pg, 1, 'may-join')][:1] == [PRIV] and [m['uri'] for m in blocks_up(pg, 2, 'may-join')][:1] == [PRIV], 5 + D / 50),
+       (blocks_up(pg, 1, 'may-join'), blocks_up(pg, 2, 'may-join')))
+    ok(tag + "PV Ada (not added): \"Sam is building in a private world\", no title, no way in",
+       wait(lambda: status(c, 1) == '&eSam is building in a private world' and status(c, 2) == '', 5), (status(c, 1), status(c, 2)))
+    ok(tag + "PV and her yellow line names no title", wait(lambda: has_line(c, '&eSam started building together in a private world', 6), 3), chat_lines(c, 6))
+    ok(tag + "PV Robin (added): the title once his host says yes",
+       wait(lambda: status(b, 1) == '&eSam is building in Secret Cove' and status(b, 2).endswith('Join Sam'), 5), (status(b, 1), status(b, 2)))
+    joined = c.evaluate('__blocksTogether.join()')
+    c.evaluate('__blocksTogether.act(0)'); d = screen(c)
+    ok(tag + 'PV Ada can\'t join: "This world is private", "Only people Sam added can join. Ask them to add you.", Join greyed',
+       not joined and wait(lambda: (screen(c) or {}).get('line') == 'Only people Sam added can join. Ask them to add you.', 5) and screen(c)['title'] == 'This world is private'
+       and screen(c)['off'][:1] == [1] and screen(c)['buttons'] == ['Join', 'Cancel'], screen(c))
+    c.evaluate('__blocksTogether.act(3, 0)'); time.sleep(1 + D / 200)
+    ok(tag + 'PV pressing the greyed Join does nothing', st(c)['status'] == 'alone' and len(st(a)['session']['members']) == 1, st(c)['status'])
+    c.evaluate('__blocksTogether.act(4)')
+    wait(lambda: b.evaluate('__blocksTogether.join()') or st(b)['status'] != 'alone', 10)
+    ok(tag + 'PV Robin joins', wait(lambda: in_session(b), 60 + D / 10))
+    ok(tag + "PV session-info: Robin's host hears he's in, not leading",
+       wait(lambda: (blocks_up(pg, 1, 'session-info') or [{}])[-1].get('lead') is False and (blocks_up(pg, 1, 'session-info') or [{}])[-1].get('in') is True, 5),
+       blocks_up(pg, 1, 'session-info')[-1:])
+    # the owner saves in place: Robin hears, Ada (not building) hears nothing
+    pg.evaluate('(u) => { roomRecorded = { uri: u, title: "Secret Cove", inPlace: true }; }', PRIV)
+    a.evaluate('__blocksTogether.save()')
+    ok(tag + 'PV Sam saves in place: Robin "Sam saved Secret Cove"', wait(lambda: has_line(b, '&eSam saved Secret Cove', 6), 10 + D / 50), chat_lines(b, 6))
+    time.sleep(1 + D / 100)
+    ok(tag + 'PV Ada, not building, hears nothing (no line, nothing to her host)',
+       not any('saved' in l for l in plain_lines(c, 8)) and not blocks_up(pg, 2, 'session-saved'), (plain_lines(c, 8), blocks_up(pg, 2, 'session-saved')))
+    # Ada added meanwhile: opening the Join screen asks again, and Join comes back
+    pg.evaluate('(u) => { roomAccess[u] = [0, 1, 2]; }', PRIV)
+    c.evaluate('__blocksTogether.act(0)')
+    ok(tag + 'PV Ada added meanwhile: the Join screen asks again and offers Join',
+       wait(lambda: (screen(c) or {}).get('title') == 'Join Sam in Secret Cove' and (screen(c) or {}).get('off', [1])[:1] != [1], 5 + D / 50), screen(c))
+    c.evaluate('__blocksTogether.act(4)')
+    wait(lambda: c.evaluate('__blocksTogether.join()') or st(c)['status'] != 'alone', 10)
+    ok(tag + 'PV Ada joins', wait(lambda: in_session(c), 60 + D / 10) and len(st(a)['session']['members']) == 3)
+    # a trip into another private world: Robin's host can open it, Ada's can't
+    pg.evaluate('(a) => { roomAccess[a[0]] = [0, 1]; roomTrip = { uri: a[0], name: "Two Gates", arrive: { box: a[1].box, axis: a[1].axis } }; roomWorlds[a[0]] = "two-gates.cw"; }',
+                [PRIV2, EXP['two-gates']['gateways'][0]])
+    for f, x in ((b, 24.5), (c, 16.5)): f.evaluate(f'_Tile_TestMove({x}, 13, 36.5, 0, 0)')
+    a.evaluate('_Tile_TestMove(20.5, 13, 36.5, 0, 0)'); time.sleep(0.5)
+    walk_in(a, 20.5, 32.5, 30.5)
+    ok(tag + 'PV the trip: Ada\'s warning names no title ("Sam is taking everyone to a private world in 5 s")',
+       wait(lambda: has_line(c, '&eSam is taking everyone to a private world in 5 s', 6), 5 + D / 50), chat_lines(c, 6))
+    ok(tag + "PV and Robin's names it (his host can open it)",
+       wait(lambda: 'Sam is taking everyone to Two Gates in' in status(b, 100), 5), status(b, 100))
+    ok(tag + 'PV Sam and Robin arrive in Two Gates',
+       wait(lambda: all(in_session(f) and st(f)['session']['uri'] == PRIV2 for f in (a, b)) and block(a, 40, 13, 20) in (67, 68) and block(b, 40, 13, 20) in (67, 68), 30 + D / 20),
+       [st(f)['session'] and st(f)['session']['uri'] for f in (a, b)])
+    ok(tag + "PV Ada stays behind, told why, in the world she was in",
+       wait(lambda: st(c)['status'] == 'alone' and has_line(c, "&eThe session went into a private world you weren't added to. You're building alone here now.", 8), 30 + D / 20)
+       and wait(lambda: block(c, 20, 13, 30) in (67, 68), 10), (st(c)['status'], chat_lines(c, 8)))
+    ok(tag + 'PV and afterwards her lines name no title', wait(lambda: status(c, 1) == '&eSam is building in a private world', 5), status(c, 1))
+    # session-remove from the host: only the session's owner acts on it, and only for a signed-in name
+    n0 = len(pg.evaluate('roomLog'))
+    pg.evaluate('() => roomTell(1, { kind: "session-remove", name: "Sam" })'); time.sleep(1 + D / 100)
+    ok(tag + "PV session-remove at Robin's copy (not leading) does nothing", not any(r['t'] == 'remove' for r in pg.evaluate('roomLog')[n0:]) and in_session(a))
+    pg.evaluate('() => roomTell(0, { kind: "session-remove", name: "Robin" })')
+    ok(tag + "PV session-remove at Sam's copy: Robin is out (\"You were removed from this session\")",
+       wait(lambda: st(b)['status'] == 'alone' and has_line(b, '&eYou were removed from this session', 8), 10 + D / 50)
+       and wait(lambda: len(st(a)['session']['members']) == 1, 5), (st(b)['status'], st(a)['session']['members']))
+
+def run_address(pg, D):
+    """S3-6, the session-address fix (Mandala's stage 3 finding): a session started on a world never saved learns its
+    address when its owner first saves it; every copy takes it, Robin hears "Sam saved ...", and the gateway goes with it."""
+    tag = f'[{D} ms] '
+    if not A.worlds: raise Exception('address needs --worlds')
+    pg.goto(f'{URL}/test-room.html?copies=2&delay={D}&typed=9')
+    a, b = frames(pg)
+    ok(tag + 'AD two copies in the room, playing alone', wait(lambda: ready_alone(a) and ready_alone(b), 60))
+    time.sleep(1.5)
+    world_load(pg, 0, 'one-door.cw', False)   # a world with no address (as a generated level)
+    ok(tag + 'AD Sam opens a world never saved', wait(lambda: block(a, 20, 13, 30) in (67, 68), 20))
+    time.sleep(1)
+    wait(lambda: a.evaluate('__blocksTogether.start()') or st(a)['status'] != 'alone', 10)
+    ok(tag + 'AD Sam starts: the session has no address', wait(lambda: in_session(a), 40) and st(a)['session']['uri'] is None, st(a)['session'])
+    wait(lambda: b.evaluate('__blocksTogether.join()') or st(b)['status'] != 'alone', 10)
+    ok(tag + 'AD Robin joins', wait(lambda: in_session(b), 60 + D / 10))
+    new = 'at://did:plc:sam/cafe.thunderbird.blocks.world/fresh'
+    pg.evaluate('(u) => { roomRecorded = { uri: u, title: "Fresh Cove", inPlace: false }; }', new)
+    a.evaluate('__blocksTogether.save()')
+    ok(tag + "AD Sam saves it (a new record): every copy's session takes its address",
+       wait(lambda: st(a)['session']['uri'] == new and st(b)['session']['uri'] == new, 10 + D / 50), (st(a)['session']['uri'], st(b)['session']['uri']))
+    ok(tag + 'AD Robin hears "Sam saved Fresh Cove"', wait(lambda: has_line(b, '&eSam saved Fresh Cove', 6), 5), chat_lines(b, 6))
+    walk_in(a, 20.5, 32.5, 30.5)
+    ok(tag + "AD Sam walks into the gateway: gateway-entered carries the session's new address",
+       wait(lambda: any(m.get('session') and m.get('uri') == new for m in blocks_up(pg, 0, 'gateway-entered')), 5), blocks_up(pg, 0, 'gateway-entered'))
+    # Robin's own save of the session's world (a credited copy) never becomes the session's address
+    pg.evaluate('() => { roomRecorded = { uri: "at://did:plc:robin/cafe.thunderbird.blocks.world/mine", title: "Mine", inPlace: false }; }')
+    b.evaluate('__blocksTogether.save()'); time.sleep(2 + D / 100)
+    ok(tag + "AD Robin's copy doesn't change the session's address", st(a)['session']['uri'] == new and st(b)['session']['uri'] == new)
+
 def run_cap(pg, D):
     tag = f'[{D} ms] '
     pg.goto(f'{URL}/test-room.html?copies=7&delay={D}&names=Sam,Robin,Ada,Kit,Lee,Max,Jo')
@@ -805,6 +945,7 @@ with sync_playwright() as p:
            [('spread', run_spread, d) for d in A.delays.split(',')] + [('lead', run_lead, d) for d in A.delays.split(',')] + \
            [('recipe', run_recipe_own if MANDALA else run_recipe, d) for d in A.delays.split(',')] + \
            ([('mandala', run_mandala, d) for d in A.delays.split(',')] if MANDALA else []) + \
+           [('private', run_private, d) for d in A.delays.split(',')] + [('address', run_address, d) for d in A.delays.split(',')] + \
            [('cap', run_cap, d) for d in A.cap_delays.split(',')]
     for part, fn, D in runs:
         if part not in PARTS: continue

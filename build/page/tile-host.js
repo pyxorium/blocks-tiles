@@ -115,7 +115,8 @@
   // The first is also the base every pack is laid over (the game's texpacks/default.zip, hidden in that list).
   var PACKS = [
     { id: 'storybook', file: 'Storybook.zip', path: 'static/packs/storybook.zip.bin' },
-    { id: 'winter',    file: 'Winter.zip',    path: 'static/packs/winter.zip.bin' }
+    { id: 'winter',    file: 'Winter.zip',    path: 'static/packs/winter.zip.bin' },
+    { id: 'mandala',   file: 'Mandala.zip',   path: 'static/packs/mandala.zip.bin' }   // version 9: every blocks tile carries every pack (MT6)
   ];
   function packById(id)     { for (var i = 0; i < PACKS.length; i++) if (PACKS[i].id === id) return PACKS[i]; return null; }
   function packByFile(file) {
@@ -598,6 +599,9 @@
   //                                       this way); names, signed, b: by room id; order: the members by when they joined
   //   { t: 'look', w, b }                 a new Builder picked in the session (b: 1 to 6)
   //   { t: 'remove', w, who }             the session's owner removes someone (BT9): every copy ignores them from then on
+  //   { t: 'saved', w, uri, title, first? } the session's world saved in place (BT26); first: the session's owner saved a
+  //                                       session that had no address yet, so every copy takes this one (private worlds
+  //                                       stage 3, S3-6: the session-address fix)
   //   { t: 'trip', w, to, uri, arrive? }  the owner's gateway trip (BT10): everyone's 5 seconds' warning
   //   { t: 'go', w, uri, name, arrive? }  then the trip itself: its number is the new world number; each copy fetches the
   //                                       world through its own host (world-fetch) and arrives through that gateway
@@ -613,6 +617,18 @@
   // is ignored by every copy, and movement steps down as the session fills.
   // Movement and the pieces stay inside the room's allowance (10 a second, bursts of 30) with a few kept back, so a
   // block change or a join is never refused (Pong's B3); the pieces keep to about half the room's 128 KB a second.
+  //
+  // Private worlds (Raku's private worlds stage 3, claude/blocks-private-worlds-stage3-scope.md, S3-1 to S3-8): a session
+  // whose world's address is an `at:space/…` address is private. Before joining one, this copy asks its own host
+  // (may-join { uri } → may-join { uri, ok, by }), which answers yes only when this person's own sign-in can open the
+  // world (its builder, or someone they added). Until it says yes, the session's world isn't named here ("a private
+  // world"), Join rests ("This world is private"), and "Sam saved …" isn't shown. The session's live messages still reach
+  // every copy in the room (the room carries them to everyone): this is the honest copy's gate, not a lock (S3-1). A gateway
+  // trip into a private world asks again for the destination; a copy whose host can't fetch it (world-fetch-failed with
+  // reason 'private') plays on alone, told why. session-info tells this copy's host what it needs for the add box, the
+  // trip warning and Remove (the session's address, whether this copy leads it, who's building); session-remove from the
+  // host asks the session's owner to remove someone by name (S3-8). The hello says `together: 2` so a host knows this page
+  // keeps the gate.
   var together = (function () {
     var LIVE_UP = 'tiles-protocol-up-live-payload', LIVE_DOWN = 'tiles-protocol-down-live-payload', LIVE_V = 1;
     var LOCAL_HOST = 'together.blocks.local', LOCAL_PORT = 25565;
@@ -630,6 +646,8 @@
     var ARRIVE_APART = 4;                  // BT19: a newcomer lands about four blocks from the session's owner
     var TRIP_S = 5;                        // BT10: everyone's warning before the owner's gateway trip
     var FETCH_MS = 20000, SAVE_MS = 20000; // the host's answers to world-fetch and save-quietly, at the latest
+    var ACCESS_MS = 15000;                 // the host's answer to may-join, at the latest (none: not added)
+    var PRIVATE_NAME = 'a private world';  // a private session's world as someone not (yet) let in sees it (S3-3)
     var SAVE_PATH = 'together.cw';         // the game writes the world a session starts from here (outside maps/)
     var BUILTIN_MAX = 65;                  // blocks 0 to 65 need no definition (CustomBlocks, level 1)
     var now = function () { return (window.performance && performance.now) ? performance.now() : Date.now(); };
@@ -745,6 +763,41 @@
       var p = typeof togetherPage !== 'undefined' ? togetherPage : null;
       return p && typeof p[name] === 'function' ? p[name] : null;
     }
+    // ---- private worlds (S3-1, S3-3): may this person join, and see the world's name? Asked of this copy's own host ----
+    var access = {};       // address → { state: 'asking' | 'yes' | 'no', by, timer }
+    function isPrivateUri(u) { return typeof u === 'string' && u.indexOf('at:space/') === 0; }
+    function sessionPrivate() { return !!(S && isPrivateUri(S.uri)); }
+    // 'yes' for the world this copy has open itself (its own host opened it: the builder or someone added), else the
+    // host's last answer ('asking' while it's on its way; 'no' without a Raku host)
+    function accessOf(uri) {
+      if (!isPrivateUri(uri)) return 'yes';
+      if (uri === worldUri) return 'yes';
+      var a = access[uri];
+      return a ? a.state : null;
+    }
+    function askAccess(uri, again) {
+      if (!isPrivateUri(uri) || uri === worldUri) return;
+      var a = access[uri];
+      if (a && (a.state === 'asking' || a.state === 'yes' || (a.state === 'no' && !again))) return;
+      if (!(welcome && welcome.host === 'raku')) { access[uri] = { state: 'no', by: a ? a.by : null }; return; }
+      var entry = access[uri] = { state: 'asking', by: a ? a.by : null };
+      post('may-join', { uri: uri });
+      entry.timer = setTimeout(function () {
+        if (access[uri] === entry && entry.state === 'asking') { entry.state = 'no'; statusShown = null; uiVersion++; }
+      }, ACCESS_MS);
+    }
+    function mayJoinAnswer(m) {
+      if (!m || typeof m.uri !== 'string') return;
+      var a = access[m.uri];
+      if (!a) return;
+      clearTimeout(a.timer);
+      a.state = m.ok === true ? 'yes' : 'no';
+      if (typeof m.by === 'string' && m.by) a.by = cleanWho(m.by);
+      statusShown = null; uiVersion++;
+    }
+    function canSee() { return !S || accessOf(S.uri) === 'yes'; }
+    function sessionTitle() { return canSee() ? S.name : PRIVATE_NAME; }
+
     // the next Builder nobody in the session uses (twins allowed when all six are taken; BT21)
     function nextFree() {
       var used = {};
@@ -1247,8 +1300,18 @@
       if (me.arrival !== 'apart' || !S) return null;
       var o = ownerId(), t = o && o !== live.you ? S.pos[o] : null;
       if (!t) memberIds().some(function (id) { if (id !== live.you && S.pos[id]) { t = S.pos[id]; return true; } return false; });
-      var taken = memberIds().filter(function (id) { return id !== live.you && S.pos[id]; }).map(function (id) { return S.pos[id]; });
-      return t ? apartFrom(w, t, taken) : null;
+      if (!t) return null;
+      // (the 200 ms race seen in the checks since stage 2: someone who joined just before may not have said where they
+      // stand yet, so their spot is worked out as their copy worked it out, in the order they joined; Thunderbird
+      // Blocks version 9)
+      var taken = [];
+      memberIds().forEach(function (id) {
+        if (id === live.you) return;
+        if (S.pos[id]) { taken.push(S.pos[id]); return; }
+        var guess = apartFrom(w, t, taken);
+        if (guess) taken.push([guess.x, guess.y, guess.z]);
+      });
+      return apartFrom(w, t, taken);
     }
     function arrivedNote() {
       if (!S) return;
@@ -1394,7 +1457,7 @@
         addMember(from, data.who, data.signed, data.b);
         statusShown = null;
         if (from === live.you && me.status === 'starting') beginAsStarter();
-        else if (from !== live.you) note(plainName(from) + ' started building together in ' + S.name);
+        else if (from !== live.you) { askAccess(S.uri); note(plainName(from) + ' started building together in ' + sessionTitle()); }
         return;
       }
       if (t === 'here') {   // a session that started before this copy arrived (see onPresence)
@@ -1409,7 +1472,8 @@
         if (!S.members[from]) addMember(from, DEFAULT_NAME, false, 1);
         if (!sessionAlive()) { S = null; return; }
         statusShown = null;
-        note(plainName(S.starter) + ' is building in ' + S.name);
+        askAccess(S.uri);
+        note(plainName(S.starter) + ' is building in ' + sessionTitle());
         return;
       }
       if (!S || data.w !== S.w) return;
@@ -1515,6 +1579,7 @@
     function join() {
       if (live.mode !== 'room' || me.status !== 'alone' || !running || !S || !sessionAlive()) return false;
       if (S.removed[live.you] || memberCount() >= MAX_BUILDING) return false;
+      if (!canSee()) { askAccess(S.uri, true); return false; }   // S3-1: a private world only for people let in
       if (!myBuilder) myBuilder = nextFree();
       me.status = 'joining'; me.tries = 0; me.joinAsked = now(); me.arrival = 'apart'; stats.joins++;
       sendSoon({ t: 'join', w: S.w, who: myName(), signed: mySigned(), b: myBuilder });
@@ -1662,9 +1727,12 @@
         if (S.trip || typeof data.uri !== 'string') return;
         S.trip = { to: cleanText(data.to, 64), uri: data.uri.slice(0, 512), arrive: data.arrive || null, n: n, at: now() };
         if (me.status === 'in') {
-          var line = plainName(from) + ' is taking everyone to ' + S.trip.to;
-          note(line + ' in ' + TRIP_S + ' s');
-          var left = TRIP_S, trip = S.trip;
+          // S3-7: into a private world, its name only for people let in (asked of this copy's host as the warning starts)
+          var trip = S.trip;
+          if (isPrivateUri(trip.uri)) askAccess(trip.uri);
+          var lineNow = function () { return plainName(from) + ' is taking everyone to ' + (accessOf(trip.uri) === 'yes' ? trip.to : PRIVATE_NAME); };
+          note(lineNow() + ' in ' + TRIP_S + ' s');
+          var left = TRIP_S;
           var tick = function () {
             if (!S || S.trip !== trip) { announce('', ''); return; }
             if (left <= 0) {
@@ -1672,7 +1740,7 @@
               if (live.you === ownerId() && me.status === 'in') sendSoon({ t: 'go', w: S.w, uri: trip.uri, name: trip.to, arrive: trip.arrive || undefined });
               return;
             }
-            announce('&e' + line + ' in ' + left + ' s', from === live.you ? '' : '&7' + (lastPointer === 'touch' ? '... > Main menu > Save level' : 'Esc > Save level') + ' to keep a copy');
+            announce('&e' + lineNow() + ' in ' + left + ' s', from === live.you ? '' : '&7' + (lastPointer === 'touch' ? '... > Main menu > Save level' : 'Esc > Save level') + ' to keep a copy');
             left--; tripTimer = setTimeout(tick, 1000);
           };
           if (tripTimer) clearTimeout(tripTimer);
@@ -1695,12 +1763,14 @@
       me.trip.timer = setTimeout(function () { tripFailed(data.uri); }, FETCH_MS);
       me.trip.arrive = arrive;
     }
-    function tripFailed(uri) {
+    function tripFailed(uri, reason) {
       if (!me.trip || me.trip.uri !== uri) return;
       clearTimeout(me.trip.timer);
       var name = S ? S.name : 'the next world';
       leave();
-      note('Couldn\'t follow the session to ' + name + '.');
+      // S3-7: a private destination this person wasn't added to (their host says so)
+      if (reason === 'private') note('The session went into a private world you weren\'t added to. You\'re building alone here now.');
+      else note('Couldn\'t follow the session to ' + name + '.');
     }
     function worldFetched(m) {
       if (!me.trip || !m || m.uri !== me.trip.uri || !S) return;
@@ -1816,12 +1886,22 @@
       var title = cleanText(m.title, 64) || 'this world';
       if (S && me.status === 'in' && sessionAlive()) {
         if (m.inPlace === true && S.uri && m.uri === S.uri) sendSoon({ t: 'saved', w: S.w, uri: S.uri, title: title });
+        // S3-6 (the session-address fix, Mandala's stage 3 finding): a session that started on a world never saved learns
+        // its address when the session's owner first saves it, so its gateways work and later saves are told; a private
+        // address never (a session is private from its start or never; Raku offers only Everyone there)
+        else if (!S.uri && live.you === ownerId() && !isPrivateUri(m.uri)) sendSoon({ t: 'saved', w: S.w, uri: m.uri, title: title, first: true });
         return;
       }
       if (me.status === 'alone') { worldUri = m.uri; worldOwn = true; }   // the record is this copy's open world from now on
     }
     function onSaved(from, data) {
-      if (typeof data.uri !== 'string' || data.uri !== S.uri) return;
+      if (typeof data.uri !== 'string' || data.uri.length > 512) return;
+      if (!S.uri && data.first === true && from === ownerId() && !isPrivateUri(data.uri)) {   // S3-6: the session's address
+        S.uri = data.uri;
+        if (me.status === 'in') { worldUri = S.uri; if (from === live.you) worldOwn = true; }
+      }
+      if (data.uri !== S.uri) return;
+      if (sessionPrivate() && me.status !== 'in') return;   // S3-5: people not building in a private session hear nothing
       var title = cleanText(data.title, 64) || S.name;
       note((from === live.you ? 'You' : plainName(from)) + ' saved ' + title);
       post('session-saved', { uri: S.uri, title: title, who: S.names[from] || DEFAULT_NAME, signed: !!S.signed[from] });
@@ -1840,6 +1920,33 @@
       post('session-state', { in: on });
     }
     setInterval(tellState, 250);
+    // session-info (private worlds stage 3): what this copy's host needs about the session it's in, told when it changes:
+    // the session's address, whether this copy started or leads it, and who's building (names as the game shows them,
+    // signed in or typed), so Raku can offer the add box (S3-2), warn before a trip into a private world (S3-7) and
+    // take someone out when they're removed from the world (S3-8). Out of a session: { in: false }.
+    var infoTold = null;
+    function tellInfo() {
+      if (!welcome) return;
+      var info = { in: false };
+      if (me.status === 'in' && S && sessionAlive()) {
+        info = { in: true, uri: S.uri || null, starter: S.starter === live.you, lead: ownerId() === live.you,
+          members: memberIds().map(function (id) { return { name: S.names[id] || DEFAULT_NAME, signed: !!S.signed[id], you: id === live.you }; }) };
+      }
+      var key = JSON.stringify(info);
+      if (key === infoTold) return;
+      infoTold = key;
+      post('session-info', info);
+    }
+    setInterval(tellInfo, 250);
+    // session-remove { name } from the host (S3-8): someone was taken off the world while building; the session's owner
+    // removes them (signed-in names only: only those can have been added), as their own Remove would
+    function removeByName(m) {
+      if (!m || typeof m.name !== 'string' || me.status !== 'in' || !S || live.you !== ownerId()) return;
+      var name = cleanWho(m.name);
+      memberIds().forEach(function (id) {
+        if (id !== live.you && S.signed[id] && S.names[id] === name) sendSoon({ t: 'remove', w: S.w, who: id });
+      });
+    }
 
     // ---- Save and join (BT20): the host saves the open world in place, then this copy joins ----
     var saving = null;
@@ -1924,6 +2031,7 @@
       if (me.status === 'alone') {
         if (S.removed[live.you]) return ['', ''];
         var who = plainName(ownerId() || S.starter);
+        if (!canSee()) return ['&e' + who + ' is building in ' + PRIVATE_NAME, ''];   // S3-3: no title, no way in
         return ['&e' + who + ' is building in ' + S.name, '&e' + (lastPointer === 'touch' ? '... > ' : 'Esc > ') + 'Join ' + who];
       }
       return ['&eBuilding together in ' + S.name, ''];
@@ -1968,6 +2076,12 @@
         d.line = 'Others in the room can join you here.';
         d.heading = 'Your Builder'; d.builders = BUILDERS;
         d.buttons = ['Start', 'Cancel'];
+      } else if (scr === 'join' && !canSee()) {
+        // S3-3: a private world this person wasn't added to (or the host hasn't answered yet): Join rests
+        var a = access[S.uri] || {}, by = a.by || plainName(S.starter);
+        d.title = 'This world is private';
+        d.line = a.state === 'no' ? 'Only people ' + by + ' added can join. Ask them to add you.' : 'Checking whether you were added...';
+        d.buttons = ['Join', 'Cancel']; d.off = [1, 0];
       } else if (scr === 'join') {
         var who = plainName(S.starter), names = memberIds().map(plainName);
         d.title = 'Join ' + who + ' in ' + S.name;
@@ -2005,6 +2119,7 @@
         loadBuilders();
         ui.screen = me.status === 'alone' ? (S && sessionAlive() ? 'join' : 'start') : 'session';
         ui.pick = (myBuilder || (me.status === 'alone' ? nextFree() : 1)) - 1;
+        if (ui.screen === 'join' && sessionPrivate()) askAccess(S.uri, true);   // S3-3: added meanwhile? ask again
         return;
       }
       if (what === 4) { ui.screen = null; return; }
@@ -2094,9 +2209,11 @@
       host: function (kind, m) {   // the host's stage 2 answers
         if (kind === 'session-trip') sessionTrip(m);
         else if (kind === 'world-fetched') worldFetched(m);
-        else if (kind === 'world-fetch-failed') { if (m && me.trip) tripFailed(m.uri); }
+        else if (kind === 'world-fetch-failed') { if (m && me.trip) tripFailed(m.uri, m.reason); }
         else if (kind === 'saved-quietly') savedQuietly(m);
         else if (kind === 'world-recorded') worldRecorded(m);
+        else if (kind === 'may-join') mayJoinAnswer(m);            // private worlds stage 3 (S3-1)
+        else if (kind === 'session-remove') removeByName(m);       // S3-8
         else return false;
         return true;
       },
@@ -2113,7 +2230,9 @@
         state: function () {
           return { live: live.mode, you: live.you, here: live.here.slice(), status: me.status,
             session: S ? { w: S.w, starter: S.starter, owner: ownerId(), members: memberIds(), names: S.names, signed: S.signed,
-              builder: S.builder, removed: Object.keys(S.removed), name: S.name, uri: S.uri, trip: !!S.trip, recipe: S.recipe } : null,
+              builder: S.builder, removed: Object.keys(S.removed), name: S.name, uri: S.uri, trip: !!S.trip, recipe: S.recipe,
+              private: sessionPrivate(), access: accessOf(S.uri) } : null,
+            worldUri: worldUri,
             builder: myBuilder, arrivedAt: me.arrivedAt || null, moveMs: moveMs(), screen: ui.screen, saving: !!saving,
             others: Object.keys(others).map(function (id) { return { id: id, eid: others[id].eid, name: others[id].name, inGame: others[id].inGame }; }),
             ready: !!(server && server.ready), pending: Object.keys(pending).length, outstanding: outstanding.length,
@@ -2314,6 +2433,6 @@
   window.addEventListener('touchstart', takeFocus, { capture: true, passive: true });
 
   // Say hello; start offline if nobody answers in time.
-  post('hello', { v: 1 });
+  post('hello', { v: 1, together: 2 });   // together: 2: this page keeps private worlds' gate (private worlds stage 3)
   setTimeout(start, host ? WELCOME_WAIT_MS : 0);
 })();
