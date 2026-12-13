@@ -62,7 +62,7 @@ test('the record fits games.atmosphere.define and says what was decided (claude/
   assert.equal(r.name, 'Thunderbird Blocks');
   assert.deepEqual(r.developer, { name: 'Nathan Cassell', did: 'did:plc:rqbqpaaluty5v47jwciowpik' });
   assert.equal(r.releasedAt, '2026-12-06T17:43:05.186Z');
-  assert.equal(r.updatedAt, '2026-12-10T00:57:16.519Z');
+  assert.equal(r.updatedAt, '2026-12-13T18:20:31.490Z');
   assert.ok(!/minecraft/i.test(JSON.stringify(r)));                       // kept out, as in the posts
   assert.ok(r.uses.length <= 32);
   for (const u of r.uses) {
@@ -97,7 +97,7 @@ test('Mandala Blocks\' record fits games.atmosphere.define and says what was dec
   assert.equal(r.url, 'https://raku.lexicographer.space/#t=at%3A%2F%2Fdid%3Aplc%3A6vxjigxrqizmbo56gojxico3%2Fing.dasl.masl%2F3n47l4ie3ksmy&a=0');
   assert.deepEqual(r.developer, { name: 'Nathan Cassell', did: 'did:plc:rqbqpaaluty5v47jwciowpik' });
   assert.equal(r.releasedAt, '2026-12-09T04:55:34.207Z');
-  assert.equal(r.updatedAt, '2026-12-11T20:36:35.461Z');
+  assert.equal(r.updatedAt, '2026-12-13T19:14:21.060Z');
   assert.ok(/CC0 music and sounds/.test(r.description) && /Storybook and Winter/.test(r.description));
   assert.ok(!/minecraft/i.test(JSON.stringify(r)));
   assert.deepEqual(r.uses.map((u) => [u.role, u.nsid, u.rkey || 'self', u.label]), [['other', WORLD, 'any', 'Saved worlds']]);
