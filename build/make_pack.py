@@ -1,9 +1,14 @@
 """Thunderbird Blocks: builds a whole texture pack (default.zip) from code. CC0.
 Draws the blocks (make_terrain.py), the menus, crosshair, player skin, rain, snow and clouds, and zips them.
 Every colour and sprite of a pack lives in THEMES, so a new pack is a new entry (Winter is Storybook with changes).
-Usage: python3 make_pack.py OUT_DIR [theme] [--no-round8]
+Usage: python3 make_pack.py OUT_DIR [theme] [--no-round8] [--no-anims]
   theme: storybook (the default), winter or mandala (Mandala Blocks' pack, stage 2)
-  --no-round8: leave out round 8's new textures (slots 96 to 98); Storybook then gives version 5's pack byte for byte
+  --no-round8: leave out round 8's new textures (slots 96 to 98) and the animations; Storybook then gives version 5's
+               pack byte for byte
+  --no-anims: leave out the animations (animations.png, animations.txt); each pack then comes out byte for byte as
+              published in Thunderbird Blocks version 9 and Mandala Blocks version 4
+The animations (pack animations round, Dec 15): each theme's 'anims' list says which slots move, how many frames and
+how long each is held; make_anims.py draws the frames from each slot's still picture. Check with check_anims.py.
 """
 import sys, os, copy, zipfile
 import numpy as np
@@ -12,6 +17,7 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import make_terrain
+import make_anims
 
 
 def S(rows, palette):
@@ -303,17 +309,40 @@ THEMES['mandala'] = dict(THEMES['storybook'], **{
     'blocks': _merge(STORYBOOK_BLOCKS, MANDALA_CHANGES),
     'zip_dates': {},
 })
+# ======================================================================================
+# The animations (pack animations round, Dec 15; claude/blocks-pack-animations-plan.md, PA1, PA4, PA5).
+# slot: the terrain.png slot that moves; frames; delay: ticks each frame is held after it is drawn (the game runs
+# 20 ticks a second, so a frame shows for delay + 1 ticks: delay 4 = 0.25 s). The other numbers tune the drawing
+# (make_anims.py says what each does). The first frame is always the still picture.
+# ======================================================================================
+ANIMS_WATER = {'kind': 'water', 'slot': 14, 'frames': 16, 'delay': 4, 'stir': 0.6, 'glint': 0.16, 'mark_drift': 1.4}
+ANIMS_PANE = {'kind': 'pane', 'slot': 97, 'frames': 12, 'delay': 4, 'glow': 0.18, 'drift': 0.6, 'extra_specks': 5}
+ANIMS_LAVA = {'kind': 'lava', 'slot': 30, 'frames': 16, 'delay': 5, 'stir': 0.7, 'bubbles': 4, 'bubble': 0.08}
+ANIMS_FIRE = {'kind': 'flame', 'slot': 38, 'frames': 8, 'delay': 1, 'sprite': 'fire', 'ladder': ['o', 'y', 'Y', 'W'],
+              'flicker': 0.7, 'warm': 0.2, 'climb': 1.0, 'sway': 1.0, 'sway_to': 7}
+ANIMS_TORCH = {'kind': 'flame', 'slot': 96, 'frames': 8, 'delay': 2, 'sprite': 'light', 'ladder': ['o', 'y', 'Y', 'W'],
+               'flicker': 0.5, 'warm': 0.25, 'climb': 1.0, 'sway': 1.0, 'sway_to': 4}
+ANIMS_LANTERN = {'kind': 'glow', 'slot': 96, 'frames': 8, 'delay': 3, 'ladder': ['g', 'G', 'W', 'F'],
+                 'breathe': 0.45, 'flicker': 0.2}
+ANIMS_LAMP = {'kind': 'glow', 'slot': 96, 'frames': 8, 'delay': 3, 'ladder': ['G', 'W', 'F'],
+              'breathe': 0.45, 'flicker': 0.2}
+THEMES['storybook']['anims'] = [ANIMS_WATER, ANIMS_TORCH, ANIMS_PANE, ANIMS_LAVA, ANIMS_FIRE]
+THEMES['winter']['anims'] = [ANIMS_WATER, ANIMS_LANTERN, ANIMS_PANE, ANIMS_LAVA, ANIMS_FIRE]
+THEMES['mandala']['anims'] = [ANIMS_WATER, ANIMS_LAMP, ANIMS_PANE, ANIMS_LAVA, ANIMS_FIRE]
+ANIMS_ZIP_DATE = (2026, 12, 15, 0, 0, 0)   # the two animation files, in every pack
+
 ZIP_DATE = (2026, 12, 7, 0, 0, 0)   # any pack without its own dates: one fixed date, so it rebuilds byte for byte
 
 if __name__ == '__main__':
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     ROUND8 = '--no-round8' not in sys.argv
+    ANIMS = ROUND8 and '--no-anims' not in sys.argv
     OUT = args[0] if args else '.'
     THEME_NAME = args[1] if len(args) > 1 else 'storybook'
     os.makedirs(OUT, exist_ok=True)
     TH = THEMES[THEME_NAME]
 else:
-    TH = THEMES['storybook']; OUT = '.'; ROUND8 = True; THEME_NAME = 'storybook'
+    TH = THEMES['storybook']; OUT = '.'; ROUND8 = True; ANIMS = True; THEME_NAME = 'storybook'
 
 
 def hexc(h, a=255):
@@ -501,6 +530,12 @@ def build():
     gui(); icons(); particles(); char(); clouds(); rain(); snow(); touch()
     files = ['terrain.png', 'gui.png', 'gui_classic.png', 'icons.png', 'particles.png', 'char.png',
              'clouds.png', 'rain.png', 'snow.png', 'touch.png']
+    if ANIMS:
+        png, txt = make_anims.build(TH['anims'], THEME_NAME)
+        Image.fromarray(png, 'RGBA').save(os.path.join(OUT, 'animations.png'))
+        with open(os.path.join(OUT, 'animations.txt'), 'w', newline='\n') as f:
+            f.write(txt)
+        files += ['animations.png', 'animations.txt']
     with open(os.path.join(OUT, 'ART-LICENSE.txt'), 'w') as f:
         f.write('Block sandbox texture pack (theme: %s)\n' % THEME_NAME +
                 'Generated from code for this tile. Dedicated to the public domain under CC0 1.0:\n'
@@ -508,7 +543,8 @@ def build():
     zpath = os.path.join(OUT, 'default.zip')
     with zipfile.ZipFile(zpath, 'w', zipfile.ZIP_DEFLATED) as z:
         for name in files + ['ART-LICENSE.txt']:
-            zi = zipfile.ZipInfo(name, TH['zip_dates'].get(name, ZIP_DATE))
+            date = ANIMS_ZIP_DATE if name.startswith('animations.') else TH['zip_dates'].get(name, ZIP_DATE)
+            zi = zipfile.ZipInfo(name, date)
             zi.compress_type = zipfile.ZIP_DEFLATED; zi.external_attr = 0o100644 << 16; zi.create_system = 3
             with open(os.path.join(OUT, name), 'rb') as fh:
                 z.writestr(zi, fh.read())

@@ -180,13 +180,31 @@ What the patch changes (every change is marked "Block sandbox tile" or "Thunderb
 
 ## The art and the world (CC0)
 
-- `python3 make_pack.py OUT_DIR [storybook|winter|mandala] [--no-round8]` writes a pack's `default.zip` (the blocks drawn by
+- `python3 make_pack.py OUT_DIR [storybook|winter|mandala] [--no-round8] [--no-anims]` writes a pack's `default.zip` (the blocks drawn by
   `make_terrain.py`; includes `touch.png`, the phone's walking pad). **Every colour and sprite of a pack is in
   `make_pack.py`'s `THEMES` table** (since round 8; Winter is Storybook with changes, `WINTER_CHANGES`), so a theme name
   changes the blocks too. `make_terrain.py` holds only the drawing (`python3 make_terrain.py OUT_DIR [theme]` writes just
   `terrain.png`). Round 8's own textures sit after ClassiCube's blocks: slot 96 the light block (Storybook a torch,
   Winter a lantern), 97 the portal pane's face, 98 its edge. `--no-round8` leaves those three out: Storybook then gives
   version 5's `default.zip` byte for byte (the zip keeps the published files' dates; other packs use one fixed date).
+- **Pack animations** (Dec 15; `claude/blocks-pack-animations-plan.md`): every pack also carries `animations.png` and
+  `animations.txt`, ClassiCube's own texture-pack animation (the game copies frame after frame over a slot, 20 ticks a
+  second, every block of that slot in step). Each theme's `anims` list in `THEMES` says which slots move, how many frames
+  and how long each is held (`delay` = ticks after a frame is drawn, so delay 4 = 0.25 s): water 14 (16 frames, 0.25 s),
+  the light 96 (Storybook's torch 8 x 0.15 s; Winter's lantern and Mandala's garden lamp 8 x 0.2 s), the pane's face 97
+  (12 x 0.25 s; its edge 98 stays still), lava 30 (16 x 0.3 s), fire 38 (8 x 0.1 s). `make_anims.py` draws the frames from
+  each slot's still picture: the first frame IS the still picture (the build stops if a pixel differs) and the loop
+  joins up; water shimmers in place with no direction. The two files carry one fixed date, so packs rebuild byte for byte.
+  **`--no-anims`** leaves them out: each pack is then byte for byte as published in Thunderbird Blocks version 9 and
+  Mandala Blocks version 4 (`--no-round8` leaves them out too).
+- `python3 check_anims.py PACK [PACK ...]` (a zip or a tile's `.zip.bin`) checks the animations by ClassiCube's rules
+  (seven numbers a line, the slot in the 16 x 16 grid, frame size 16, at least two frames, every frame inside
+  `animations.png`, no slot twice) and the plan's (the first frame equal to the still slot, the loop joining up, no frame
+  more than 12 brightness points from the first). `--none` expects no animations (for `--no-anims` packs);
+  `--prove PACK` breaks the pack 11 ways and shows each break is caught.
+- `python3 look/anim_page.py PACKS_DIR OUT.html "round N"` writes the moving comparison page (one self-contained file; the
+  packs side by side on the game's clock; pause, one tick, half and double speed). Round 1 was approved as built:
+  `C:\thunderbird-cafe\docs\mockups\blocks-anim-r1.html`.
 - **The Mandala pack** (Mandala Blocks, stage 2; chosen after look round 1, Dec 8): `MANDALA_SET` (one small
   shared set of colours, so any block sits well beside any other) and `MANDALA_CHANGES` (Storybook with changes, as Winter):
   quiet painted ground, calm and low in contrast; the built blocks as cut paving and tilework (stone brick in slabs, sandstone's
