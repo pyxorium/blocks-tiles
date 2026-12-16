@@ -38,17 +38,17 @@
   "define": {
     "thunderbird-blocks": {
       "uri": "at://did:plc:6vxjigxrqizmbo56gojxico3/games.atmosphere.define/thunderbird-blocks",
-      "cid": "bafyreiddlu6cdmulknwhjzvvcvhl7kctxboswybrpay4npaff3mwqnohxy",
+      "cid": "bafyreigrmpnpsd5z7pfm4lhvljqi5xbg5cqhest4q4scgxsk6ofa7yiir4",
       "cover": "bafkreicjsnd6obweekymi52oj6hzk7egoevrhrvhbxiq2khtfyaettwifu",
       "icon": "bafkreigrurdoty4twnqakqzcusgg36vul67i6a7onoa57dgjerrpctd5nu",
-      "publishedAt": "2026-12-13T19:56:17.732Z"
+      "publishedAt": "2026-12-16T17:48:26.452Z"
     },
     "mandala-blocks": {
       "uri": "at://did:plc:6vxjigxrqizmbo56gojxico3/games.atmosphere.define/mandala-blocks",
-      "cid": "bafyreicxce2dqmv6ztl3awvh4yz477cslwuw26eiulvfxe7leam34sbv3q",
+      "cid": "bafyreidfsquc2x2zseh5neyjipgrbnmxh7my77lsqzskivnexoco2xdyyq",
       "cover": "bafkreifwe35khskd4v62xswac3k2aswyktalaqt6h3gjzzb5wihxszpysu",
       "icon": "bafkreib72ge3i76sct55t7hq5gp2zah34bw6wsmvngqpov2kcw5sfnrd5e",
-      "publishedAt": "2026-12-13T19:56:38.242Z"
+      "publishedAt": "2026-12-16T17:49:01.989Z"
     }
   }
 }
