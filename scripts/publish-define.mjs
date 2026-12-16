@@ -35,7 +35,7 @@ export const TILES = {
   thunderbird: {
     rkey: 'thunderbird-blocks',
     tile: `at://${ACCOUNT}/ing.dasl.masl/3n3zem5m6qktq`,
-    revisedAt: '2026-12-13T18:20:31.490Z',   // version 9 (building together on private worlds), with its PNG card
+    revisedAt: '2026-12-16T17:17:50.300Z',   // version 10 (animated packs), with its PNG card
     cardDir: 'card',
     name: 'Thunderbird Blocks',
     tagline: 'Build block worlds alone or with friends in a Raku room, and keep each world in your own account.',
@@ -52,7 +52,7 @@ export const TILES = {
   mandala: {
     rkey: 'mandala-blocks',
     tile: `at://${ACCOUNT}/ing.dasl.masl/3n47l4ie3ksmy`,
-    revisedAt: '2026-12-13T19:14:21.060Z',   // version 4 (building together on private worlds), with its PNG card
+    revisedAt: '2026-12-16T17:43:21.830Z',   // version 5 (animated packs), with its PNG card
     cardDir: 'card-mandala',
     name: 'Mandala Blocks',
     tagline: 'Roll a symmetric block world from a recipe, see it from above, then walk in and build, alone or with friends in a Raku room.',
