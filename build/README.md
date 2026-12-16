@@ -205,6 +205,18 @@ What the patch changes (every change is marked "Block sandbox tile" or "Thunderb
 - `python3 look/anim_page.py PACKS_DIR OUT.html "round N"` writes the moving comparison page (one self-contained file; the
   packs side by side on the game's clock; pause, one tick, half and double speed). Round 1 was approved as built:
   `C:\thunderbird-cafe\docs\mockups\blocks-anim-r1.html`.
+- **Stage 4 (Dec 16): the animated packs are in both tiles** (`tiles\thunderbird\static\packs\` and
+  `tiles\mandala\static\packs\`, each `TBLOCKS1` + the zip from `make_pack.py OUT THEME`; every other file of both tiles
+  unchanged). `python3 -I check_pack_anims.py TILE page/test-host.html OUT_PREFIX` checks them in the real game, either
+  tile: a test world (still water on the left, a field of light blocks on the right) handed in by the test host; for each
+  pack the water's and the light block's pixels differ between screenshots about a second apart (a third and a fourth a
+  little later, so a loop that comes round exactly in the gap can't hide the flame) while the stone floor doesn't; no red line in
+  the game's chat; Winter, Mandala and Storybook picked in turn in "Change texture pack" (pack-chosen each time); a
+  player's own pack without animation files, uploaded with Upload, stays still (headless Chromium shows no file picker in a
+  frame, so after clicking Upload the check writes the file and calls `Window_OnFileUploaded`, as the game's own upload
+  handler does); Storybook again moves again; and, as a self-test, a broken pack's red line is seen. On version 9's still
+  packs it fails (the water and the light block don't move). `check_round8.py` now expects version 9's three packs
+  (Mandala, Storybook, Winter; Winter the third row).
 - **The Mandala pack** (Mandala Blocks, stage 2; chosen after look round 1, Dec 8): `MANDALA_SET` (one small
   shared set of colours, so any block sits well beside any other) and `MANDALA_CHANGES` (Storybook with changes, as Winter):
   quiet painted ground, calm and low in contrast; the built blocks as cut paving and tilework (stone brick in slabs, sandstone's

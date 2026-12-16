@@ -3,7 +3,8 @@
 Usage: python3 -I check_round8.py TILE_DIR TEST_HOST_HTML OUT_PREFIX
   - first visit: options.txt has gfx-lightingmode=Fancy (beside viewdist=400); texpacks/ holds Storybook.zip and
     Winter.zip (and default.zip, the base); the tile ships both packs within Robin's limits
-  - "Change texture pack" lists Storybook and Winter (no default.zip, no ".zip"); picking Winter turns Soria Moria white,
+  - "Change texture pack" lists Mandala, Storybook and Winter (since version 9 every blocks tile carries the Mandala pack;
+    updated Dec 16 2026) (no default.zip, no ".zip"); picking Winter turns Soria Moria white,
     the host hears pack-chosen { pack: 'winter' }, and the game keeps the choice (defaulttexpack) on the same origin
   - a world saved in Soria Moria carries the light block and the portal pane as block definitions (ids 66, 67, 68,
     their names, textures 96 to 98, walk-through, the pane thin 7..9, the brightness bytes), and world-saved says
@@ -132,7 +133,7 @@ with sync_playwright() as p:
     opts = fev(pg, "new TextDecoder().decode(CCFS.readFile('options.txt'))")
     ok('first visit: Fancy lighting and view distance 400', 'gfx-lightingmode=Fancy' in opts and 'viewdist=400' in opts, opts.replace('\n', ' | '))
     packs = sorted(os.path.basename(x) for x in fev(pg, "CCFS.readdir('texpacks')"))
-    ok('texpacks/ holds default.zip, Storybook.zip and Winter.zip', packs == ['Storybook.zip', 'Winter.zip', 'default.zip'], str(packs))
+    ok('texpacks/ holds default.zip, Mandala.zip, Storybook.zip and Winter.zip', packs == ['Mandala.zip', 'Storybook.zip', 'Winter.zip', 'default.zip'], str(packs))
     w0 = whiteness(snap(pg, 'storybook start'))
     ok('starts in Storybook (green, little white)', w0 < 0.2, f'{w0:.2f} white')
 
@@ -161,9 +162,10 @@ with sync_playwright() as p:
     im = snap(pg, 'pack list')
     a = np.asarray(im.convert('L'), float)
     def busy(y): return a[y - 12:y + 12, 340:620].std()
-    ok('the pack list has two entries (Storybook, Winter) and no third (default.zip hidden)', busy(170) > 20 and busy(220) > 20 and busy(270) < busy(170) / 2,
-       f'{busy(170):.0f} {busy(220):.0f} {busy(270):.0f}')
-    pg.mouse.click(480, 220); pg.wait_for_timeout(2500)                              # Winter
+    ok('the pack list has three entries (Mandala, Storybook, Winter) and no fourth (default.zip hidden)',
+       busy(170) > 20 and busy(220) > 20 and busy(270) > 20 and busy(320) < busy(170) / 2,
+       f'{busy(170):.0f} {busy(220):.0f} {busy(270):.0f} {busy(320):.0f}')
+    pg.mouse.click(480, 270); pg.wait_for_timeout(2500)                              # Winter
     pg.keyboard.press('Escape'); pg.wait_for_timeout(1200)                         # the list closes: back to the game
     # the menu clicks may have turned the view (pointer lock is allowed here): the host hands Soria Moria back in,
     # which puts the camera at the start again (and shows the pack stays as a world loads)
