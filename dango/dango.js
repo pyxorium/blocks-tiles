@@ -20,7 +20,7 @@
 //   - from where you arrive, the house is in clear view; you can walk from there through the door, to the pond and to the
 //     world's special feature. build() rolls the details again (never the seed's look: side, size, feature) until so;
 //   - nothing fades while you play: the game turns shaded grass to dirt, removes shaded flowers and sunlit mushrooms, and
-//     grows saplings, so shaded lawn (and the hills' steps), toadstools and the potted sapling are blocks of the world's own, without physics.
+//     grows saplings, so shaded lawn (and the hills' steps), wild flowers, toadstools and the potted sapling are blocks of the world's own, without physics.
 // Coordinates: x east, z south, y up; the block array is [y][z][x], as ClassiCube stores it.
 
 export const GENERATOR = 'dango';
@@ -29,6 +29,7 @@ export const SIZE = { x: 192, y: 64, z: 192 };   // DG24
 const W = 192, H = 64, L = 192;
 const G = 24;                 // the ground: the first air block above open, level ground
 const C = 96;                 // the house stands in the middle
+const RISE = 2;               // you arrive on a little rise, this many blocks up, looking down at the house
 const DOOR = { x: C, z: C + 3 };                    // the doorway's column; it faces south
 
 // ---- block ids: ClassiCube's own (0 to 65) ----
@@ -40,9 +41,10 @@ const B = {
 };
 
 // ---- the world's own blocks, defined in its file (CPE BlockDefinitions) so they travel with it (DG53) ----
-// ids 100 to 130; no other tile uses them (Thunderbird Blocks 66 to 68, Mandala Blocks 80). The pictures are the Dango
+// ids 100 to 132; no other tile uses them (Thunderbird Blocks 66 to 68, Mandala Blocks 80). The pictures are the Dango
 // pack's slots 112 to 144 (build/make_dango.py, SLOTS), empty in the other packs. THESE NUMBERS ARE SAVED IN EVERY WORLD:
-// add to the end, never renumber. faces: [top, bottom, west, east, north, south].
+// add to the end, never renumber. faces: [top, bottom, west, east, north, south]. nudge 6: the game draws each plant up to
+// three pixels off the middle of its block, so wild flowers don't stand in rows.
 const SLOT = {}; ['wall', 'skirt', 'floor', 'tvf', 'tvs', 'tvt', 'ant', 'dlf', 'dt', 'ds', 'drf', 'cs', 'ct', 'gt', 'gs', 'ceil',
   'boards', 'mat', 'mside', 'cushA', 'cushB', 'tt', 'tl', 'tm', 'tr', 'te', 'pot', 'ps', 'pt', 'vs', 'vt', 'cs2', 'ct2'].forEach((k, i) => { SLOT[k] = 112 + i; });
 export const SLOTS = SLOT;
@@ -51,7 +53,7 @@ const OPAQUE = 0, CUTOUT = 1, SPRITE = 5, SOLID = 2, NONE = 0;
 const WOOD = 1, GRASSY = 3, STONY = 4, CLOTH = 7;
 const D = (id, name, faces, o = {}) => ({
   id, name, faces: faces.length === 1 ? Array(6).fill(faces[0]) : faces, box: o.box || [0, 0, 0, 16, 16, 16],
-  draw: o.draw ?? OPAQUE, collide: o.collide ?? SOLID, light: o.light || 0, sound: o.sound ?? WOOD,
+  draw: o.draw ?? OPAQUE, collide: o.collide ?? SOLID, light: o.light || 0, nudge: o.nudge || 0, sound: o.sound ?? WOOD,
   shades: o.shades ?? ((o.draw ?? OPAQUE) === OPAQUE && !o.box),
 });
 // wood outside, `inside` in the room; the edges (seen at the door and windows) are wallpaper, as on the approved mockup
@@ -83,14 +85,16 @@ export const HOUSE_BLOCKS = [
   D(126, 'Planter', front(SLOT.vt, SLOT.vs, SLOT.vs), { box: [2, 0, 2, 14, 16, 14], draw: CUTOUT, sound: STONY }),
   // plants and lawn that stay as they are (no physics)
   D(127, 'Potted blossom', [15], { draw: SPRITE, collide: NONE, sound: GRASSY }),
-  D(128, 'Toadstool', [28], { draw: SPRITE, collide: NONE, sound: GRASSY }),
-  D(129, 'Little mushroom', [29], { draw: SPRITE, collide: NONE, sound: GRASSY }),
+  D(128, 'Toadstool', [28], { draw: SPRITE, collide: NONE, sound: GRASSY, nudge: 6 }),
+  D(129, 'Little mushroom', [29], { draw: SPRITE, collide: NONE, sound: GRASSY, nudge: 6 }),
   D(130, 'Soft lawn', [0, 2, 0, 0, 0, 0], { sound: GRASSY }),        // green on its sides too: the steps of the hills
+  D(131, 'Meadow flower', [12], { draw: SPRITE, collide: NONE, sound: GRASSY, nudge: 6 }),
+  D(132, 'Little meadow flower', [13], { draw: SPRITE, collide: NONE, sound: GRASSY, nudge: 6 }),
 ];
 const LAMP_BLOCK = D(66, 'Torch', [96], { draw: SPRITE, collide: NONE, light: 0x80 | 14 });   // as the game defines it itself
 const H_ = { WALL: { N: 100, S: 101, W: 102, E: 103 }, SKIRT: { N: 104, S: 105, W: 106, E: 107 }, FLOOR: 108, BOARDS: 109, CEIL: 110,
   TV: 111, ANT: 112, DESK_L: 113, DESK_R: 114, COMICS: 115, PAD: 116, MAT: 117, CUSH_A: 118, CUSH_B: 119, TABLE_L: 120, TABLE_M: 121,
-  TABLE_R: 122, POT: 123, PLATE: 124, CUP: 125, PLANTER: 126, POTTED: 127, TOADSTOOL: 128, MUSHROOM: 129, LAWN: 130 };
+  TABLE_R: 122, POT: 123, PLATE: 124, CUP: 125, PLANTER: 126, POTTED: 127, TOADSTOOL: 128, MUSHROOM: 129, LAWN: 130, FLOWER: 131, SMALL: 132 };
 export const BLOCKS = { ...B, ...H_ };
 const DEF = new Map([...HOUSE_BLOCKS, LAMP_BLOCK].map((d) => [d.id, d]));
 const PLANTS = new Set([B.SAPLING, B.DANDELION, B.ROSE]);
@@ -239,6 +243,9 @@ function fbm(s, x, z, cell) {   // three octaves
 }
 function strHash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0; return h; }
 
+// The one Meadow everyone without a pet starts in (owner, Dec 26: A of six, the pond beside the path and the big blossom tree).
+export const START_RECIPE = { generator: GENERATOR, version: VERSION, seed: 64, choices: { land: 'meadow', colour: 'dango' } };
+
 // A pet's own seed: its hatch date, letter by letter (DG9). 0 to 2147483647, as a typed seed.
 export function seedFromHatchDate(iso) { return hash(strHash(String(iso)), 0x44414e47) & 0x7fffffff; }
 
@@ -291,7 +298,8 @@ const SOUTH = QTR;
 function rollMeadow(seed, tries) {
   const R = rng(hash(seed, strHash('meadow')));     // the look: never changes with tries
   const feature = R.pick(LANDS.meadow.features);
-  const arriveAt = SOUTH + R.int(-280, 280);        // up to 33 degrees either side of straight out of the door
+  const lean = R.int(-280, 280);                    // you come from one side, never straight at the door: 14 to 33 degrees
+  const arriveAt = SOUTH + (lean < 0 ? -1 : 1) * (120 + idiv(Math.abs(lean) * 160, 280));
   const sides = [0, 384, 1152, 1536, 1920, 2688].filter((a) => away(a, arriveAt) >= 460);     // E, SE, SW, W, NW, NE
   const pondAt = R.pick(sides) + R.int(-70, 70);
   const pondSize = feature === 'stones' ? R.int(9, 11) : R.int(6, 10);
@@ -335,6 +343,7 @@ function meadow(w, k, house) {
       const tree = k.feature === 'blossom', d = isqrt(dist2(x, z, spot.x, spot.z) * 256);
       up = Math.max(up, (tree ? 8 : 5) - idiv(Math.max(0, d - (tree ? 52 : 140)), tree ? 31 : 26));
     }
+    up = Math.max(up, RISE - idiv(Math.max(0, isqrt(dist2(x, z, start.x, start.z) * 256) - 44), 40));    // the little rise you arrive on
     h[z * W + x] = G + Math.max(0, Math.min(18, up));
   }
   for (const [from, step] of [[0, 1], [W * L - 1, -1]]) {        // no step higher than one block (two sweeps are enough)
@@ -410,7 +419,7 @@ function meadow(w, k, house) {
 
   // the special feature
   const claim = (r) => { for (let z = spot.z - r; z <= spot.z + r; z++) for (let x = spot.x - r; x <= spot.x + r; x++) if (dist2(x, z, spot.x, spot.z) <= r * r && at(x, z) === 0) mark(x, z, 4); };
-  const plant = (x, z, b) => { const t = top(x, z); if (w.get(x, t - 1, z) === B.GRASS && w.get(x, t, z) === B.AIR) w.set(x, t, z, b); };
+  const plant = (x, z, b) => { const t = top(x, z); const g = w.get(x, t - 1, z); if ((g === B.GRASS || g === H_.LAWN) && w.get(x, t, z) === B.AIR) w.set(x, t, z, b); };
   const lamp = (x, z) => { const t = top(x, z), g = w.get(x, t - 1, z); if (w.get(x, t, z) === B.AIR && g !== B.WATER && g !== B.AIR) w.set(x, t, z, B.LAMP); };
   let reach = { x: spot.x, z: spot.z };             // where the feature is reached (for the walking check)
   if (k.feature === 'ring') {
@@ -418,7 +427,7 @@ function meadow(w, k, house) {
     for (let z = -6; z <= 6; z++) for (let x = -6; x <= 6; x++) {
       const d = x * x + z * z, v = hash(k.scatter, 31, x, z) % 10;
       if (d >= 22 && d <= 31) { w.set(spot.x + x, top(spot.x + x, spot.z + z) - 1, spot.z + z, B.GRASS); w.set(spot.x + x, G, spot.z + z, v < 6 ? H_.TOADSTOOL : H_.MUSHROOM); }
-      else if (d < 22) { w.set(spot.x + x, G - 1, spot.z + z, B.GRASS); if (d > 4 && v < 2) w.set(spot.x + x, G, spot.z + z, B.DANDELION); }
+      else if (d < 22) { w.set(spot.x + x, G - 1, spot.z + z, B.GRASS); if (d > 4 && v < 2) w.set(spot.x + x, G, spot.z + z, H_.SMALL); }
     }
     for (const [x, z] of [[0, 0], [1, 0], [0, 1], [1, 1]]) w.set(spot.x + x, G - 1, spot.z + z, B.MOSSY);
     w.set(spot.x, G, spot.z, B.LAMP);
@@ -432,13 +441,13 @@ function meadow(w, k, house) {
       const e = x * x * 121 + z * z * 225, X = spot.x + x, Z = spot.z + z;
       if (e > 27225 || at(X, Z) === 9 || at(X, Z) === 2) continue;
       const band = noise2(k.scatter, X, Z, 9), v = hash(k.scatter, X, Z, 5) % 100;
-      if (v < (e < 16000 ? 72 : 42)) plant(X, Z, band > 512 ? B.ROSE : B.DANDELION);
+      if (v < (noise2(k.scatter + 8, X, Z, 5) >> 5) + (e < 16000 ? 20 : 4)) plant(X, Z, band > 512 ? H_.FLOWER : H_.SMALL);
     }
     lamp(spot.x - 1, spot.z); lamp(spot.x + 7, spot.z + 3); lamp(spot.x - 8, spot.z - 3);
   } else if (k.feature === 'blossom') {
     claim(9);
     bigTree(w, spot.x, top(spot.x, spot.z), spot.z, k.scatter, top);
-    for (let i = 0; i < 26; i++) { const v = hash(k.scatter, 41, i); plant(spot.x + (v % 17) - 8, spot.z + ((v >> 8) % 17) - 8, (v >> 16) % 3 ? B.ROSE : B.DANDELION); }
+    for (let i = 0; i < 26; i++) { const v = hash(k.scatter, 41, i); plant(spot.x + (v % 17) - 8, spot.z + ((v >> 8) % 17) - 8, (v >> 16) % 3 ? H_.FLOWER : H_.SMALL); }
     reach = { x: spot.x + 3, z: spot.z + 3 };
     lamp(spot.x + 3, spot.z - 2); lamp(spot.x - 2, spot.z + 3);
   } else if (k.feature === 'lookout') {
@@ -456,7 +465,7 @@ function meadow(w, k, house) {
         for (let y = G - 1; w.get(p.x + x, y, p.z + z) === B.WATER; y--) w.set(p.x + x, y, p.z + z, y === G - 1 && hash(k.scatter, p.x + x, p.z + z) % 3 === 0 ? B.MOSSY : B.STONE);
       }
     }
-    for (let i = 0; i < 22; i++) { const v = hash(k.scatter, 43, i); plant(spot.x + (v % 9) - 4, spot.z + ((v >> 8) % 9) - 4, (v >> 16) % 2 ? B.ROSE : B.DANDELION); }
+    for (let i = 0; i < 22; i++) { const v = hash(k.scatter, 43, i); plant(spot.x + (v % 9) - 4, spot.z + ((v >> 8) % 9) - 4, (v >> 16) % 2 ? H_.FLOWER : H_.SMALL); }
     lamp(spot.x, spot.z);
     reach = nearShore;
   }
@@ -476,12 +485,12 @@ function meadow(w, k, house) {
   for (const a of [k.pondAt + QTR, k.pondAt - QTR]) for (let d = 3; d < 20; d++) { const p = along(pond, a, d); if (pondEdge(p.x, p.z) < -20) { if (at(p.x, p.z) !== 1) lamp(p.x, p.z); break; } }
 
   // the garden round the house (as on the approved mockup), then flowers in drifts, thicker near home
-  for (const [x, z, b] of [[-2, 5, B.ROSE], [-3, 4, B.DANDELION], [-5, 7, B.ROSE], [3, 5, B.ROSE], [4, 4, B.DANDELION], [5, 8, B.ROSE], [-5, 3, B.ROSE], [6, 2, B.DANDELION],
-    [-6, -2, B.DANDELION], [6, -4, B.ROSE], [-4, 9, B.DANDELION], [7, 5, B.DANDELION]]) if (at(C + x, C + z) !== 1) plant(C + x, C + z, b);
+  for (const [x, z, b] of [[-2, 5, H_.FLOWER], [-3, 4, H_.SMALL], [-5, 7, H_.FLOWER], [3, 5, H_.FLOWER], [4, 4, H_.SMALL], [5, 8, H_.FLOWER], [-5, 3, H_.FLOWER], [6, 2, H_.SMALL],
+    [-6, -2, H_.SMALL], [6, -4, H_.FLOWER], [-4, 9, H_.SMALL], [7, 5, H_.SMALL]]) if (at(C + x, C + z) !== 1) plant(C + x, C + z, b);
   for (let z = 2; z < L - 2; z++) for (let x = 2; x < W - 2; x++) {
     if (at(x, z) === 1 || at(x, z) === 3 || at(x, z) === 4 || at(x, z) === 5) continue;
     const near = idiv(isqrt(dist2(x, z, C, C)), 2), n = noise2(k.scatter + 3, x, z, 11), v = hash(k.scatter, x, z, 9) % 1000;
-    if (v < (n > 640 ? Math.max(45, 170 - near * 3) : n > 480 ? 16 : 5)) plant(x, z, noise2(k.scatter + 4, x, z, 17) > 512 ? B.ROSE : B.DANDELION);
+    if (v < (n > 640 ? Math.max(45, 170 - near * 3) : n > 480 ? 16 : 5)) plant(x, z, noise2(k.scatter + 4, x, z, 17) > 512 ? H_.FLOWER : H_.SMALL);
   }
 
   // the trees: blossom in loose groves, never on a path, in the pond, or between you and the house as you arrive
@@ -594,7 +603,7 @@ function buildHouse(w, house) {
   }
 }
 
-// ---- nothing fades: shaded grass becomes soft lawn, and flowers in the shade are taken out ----
+// ---- nothing fades: shaded grass becomes soft lawn ----
 function settle(w) {
   for (let z = 0; z < L; z++) for (let x = 0; x < W; x++) {
     let dark = false;
@@ -602,7 +611,6 @@ function settle(w) {
       const b = w.blocks[(y * L + z) * W + x];
       if (b === B.AIR || (dark && b < B.WATER && b !== B.GRASS)) continue;
       if (dark && b === B.GRASS) w.set(x, y, z, H_.LAWN);
-      if ((dark || (w.get(x, y - 1, z) !== B.GRASS)) && (b === B.ROSE || b === B.DANDELION)) w.set(x, y, z, B.AIR);
       if (shades(b)) dark = true;
     }
   }
@@ -668,7 +676,9 @@ export function build(recipe, house) {
     const spawn = { x: m.start.x, y: 0, z: m.start.z, yaw: 0, pitch: 0 };
     spawn.y = m.top(spawn.x, spawn.z);
     while (w.get(spawn.x, spawn.y, spawn.z) !== B.AIR && w.get(spawn.x, spawn.y, spawn.z) === B.SLAB) spawn.y++;
-    spawn.yaw = yawTo(spawn, C, DOOR.z);
+    // the house a little to one side (about 17 degrees), so the pond comes into the picture; the eyes a little down
+    const side = Math.sign((C - spawn.x) * (m.pond.z - spawn.z) - (DOOR.z - spawn.z) * (m.pond.x - spawn.x)) || 1;
+    spawn.yaw = (yawTo(spawn, C, DOOR.z) + side * 12) & 255; spawn.pitch = 4;
     if (tries < 40 && !passes(w, m, spawn)) continue;
     if (hs.kind !== 'tea') buildHouse(w, hs);
     const own = new Uint8Array(256); for (let i = 0; i < w.blocks.length; i++) own[w.blocks[i]] = 1;
@@ -746,7 +756,7 @@ export function toNBT(world) {
     nb.byte('ID', d.id); nb.short('ID2', d.id); nb.byte('CollideType', d.collide); nb.float('Speed', 1);
     nb.bytes('Textures', Uint8Array.from([...d.faces, 0, 0, 0, 0, 0, 0]));
     nb.byte('TransmitsLight', d.shades ? 0 : 1); nb.byte('WalkSound', d.sound); nb.byte('FullBright', d.light);
-    nb.byte('Shape', sprite ? 0 : d.box[4]); nb.byte('BlockDraw', sprite ? 0 : d.draw);
+    nb.byte('Shape', sprite ? 0 : d.box[4]); nb.byte('BlockDraw', sprite ? d.nudge : d.draw);
     nb.bytes('Fog', Uint8Array.from([255, 0, 0, 0])); nb.bytes('Coords', Uint8Array.from(d.box));
     nb.string('Name', d.name);
     nb.close();

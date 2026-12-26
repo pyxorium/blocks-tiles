@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-const { roll, build, normalise, normaliseHouse, title, walk, clearView, passable, skyOf, seedFromHatchDate, FRONT, FEATURES, CHOICES, HOUSE_BLOCKS, SLOTS, SIZE, BLOCKS: B, VERSION, _test } =
+const { roll, build, normalise, normaliseHouse, title, walk, clearView, passable, skyOf, seedFromHatchDate, START_RECIPE, FRONT, FEATURES, CHOICES, HOUSE_BLOCKS, SLOTS, SIZE, BLOCKS: B, VERSION, _test } =
   await import(process.env.DANGO || '../dango.js');           // DANGO: a broken copy, to prove the checks (prove.mjs)
 import { RECIPES, ROOM } from './recipes.mjs';
 
@@ -59,8 +59,8 @@ test('the file is a ClassicWorld the game can read, and defines every block of i
 });
 
 test('the blocks of its own: fixed numbers, clear of the other tiles\' (66 to 68, 80), pictures in the pack\'s free slots', () => {
-  assert.deepEqual(HOUSE_BLOCKS.map((d) => d.id), Array.from({ length: 31 }, (_, i) => 100 + i));
-  assert.equal(new Set(HOUSE_BLOCKS.map((d) => d.name)).size, 31);
+  assert.deepEqual(HOUSE_BLOCKS.map((d) => d.id), Array.from({ length: 33 }, (_, i) => 100 + i));
+  assert.equal(new Set(HOUSE_BLOCKS.map((d) => d.name)).size, 33);
   const py = fs.readFileSync(here('../../build/make_dango.py'), 'utf8'), names = [...py.slice(py.indexOf('SLOTS = {'), py.indexOf('PAL = {')).matchAll(/'(\w+)'/g)].map((m) => m[1]);
   assert.deepEqual(Object.keys(SLOTS), names, 'the same slots, in the same order, as the pack'); assert.equal(SLOTS.wall, 112); assert.equal(SLOTS.ct2, 144);
   for (const d of HOUSE_BLOCKS) for (const f of d.faces) assert.ok(f <= 86 || (f >= 112 && f <= 144), d.name);
@@ -83,28 +83,29 @@ test('natural ground steps one block at a time, and meets the plain beyond the m
   }
 }));
 
-test('nothing fades in the game\'s physics: no grass in the shade, no flower in the shade or off the grass, no classic mushroom or sapling', () => {
-  const lets = new Set([B.AIR, B.GLASS, B.LEAVES, B.WATER, B.ROSE, B.DANDELION, B.LAMP, ...HOUSE_BLOCKS.filter((d) => !d.shades).map((d) => d.id)]);
+test('nothing fades in the game\'s physics: no grass in the shade, no classic flower, mushroom or sapling', () => {
+  const lets = new Set([B.AIR, B.GLASS, B.LEAVES, B.WATER, B.LAMP, ...HOUSE_BLOCKS.filter((d) => !d.shades).map((d) => d.id)]);
   each((w, n) => {
     for (let z = 0; z < L; z++) for (let x = 0; x < W; x++) for (let y = H - 1, dark = false; y > 0; y--) {
       const b = w.get(x, y, z);
-      assert.ok(b !== 39 && b !== 40 && b !== B.SAPLING, `${n}: a classic plant at ${x},${y},${z}`);
+      assert.ok(b !== 6 && (b < 37 || b > 40), `${n}: a classic plant at ${x},${y},${z}`);
       if (b === B.GRASS) assert.ok(!dark, `${n}: shaded grass at ${x},${y},${z}`);
-      if (b === B.ROSE || b === B.DANDELION) assert.ok(!dark && w.get(x, y - 1, z) === B.GRASS, `${n}: a flower that would go at ${x},${y},${z}`);
+      if (b === B.FLOWER || b === B.SMALL) assert.ok([B.GRASS, B.LAWN].includes(w.get(x, y - 1, z)), `${n}: a flower off the grass at ${x},${y},${z}`);
       if (b === B.SAND || b === B.GRAVEL) assert.ok(!passable(w.get(x, y - 1, z)) && w.get(x, y - 1, z) !== B.WATER, `${n}: loose ground at ${x},${y},${z}`);
       if (!lets.has(b)) dark = true;
     }
   });
 });
 
-test('you arrive on the path outside, not too close, with the house in clear view and facing it (DG57, DG58)', () => each((w, n) => {
+test('you arrive on the path outside, not too close, on a little rise, with the house in clear view a little to one side (DG57, DG58, DG64)', () => each((w, n) => {
   const s = w.spawn, d = Math.hypot(s.x - C, s.z - (C + 4));
   assert.ok(d >= 21 && d <= 27, `${n}: ${d} blocks from the door`); assert.ok(s.z > C + 12, `${n}: in front of the house`);
   assert.ok([B.GRAVEL, B.STONE_BRICK, B.SLAB].includes(w.get(s.x, s.y - 1, s.z)), `${n}: on the path`);
   assert.ok(passable(w.get(s.x, s.y, s.z)) && passable(w.get(s.x, s.y + 1, s.z)), `${n}: room to stand`);
   assert.ok(clearView(w, s, FRONT), `${n}: something hides the house`);
   const want = Math.atan2(C - s.x, -(C + 3 - s.z)) / Math.PI * 128, off = ((s.yaw - want + 640) % 256) - 128;
-  assert.ok(Math.abs(off) <= 2, `${n}: facing ${s.yaw}, the door is at ${want}`);
+  assert.ok(Math.abs(off) >= 10 && Math.abs(off) <= 14, `${n}: facing ${s.yaw}, the door is at ${want}`);
+  assert.ok(s.y >= G + 2, `${n}: on the rise, not at ${s.y - G}`); assert.ok(Math.abs(s.x - C) >= 4, `${n}: not straight out of the door`);
 }));
 
 test('you (and the pet) can walk in through the door, to the pond and to the special feature', () => each((w, n) => {
@@ -120,11 +121,11 @@ test('no home is a dud: each has a pond, trees, flowers, lamps, and its feature;
   each((w, n) => {
     const c = {}; for (const b of w.blocks) c[b] = (c[b] || 0) + 1; seen[w.settings.feature] = (seen[w.settings.feature] || 0) + 1;
     assert.ok(c[B.WATER] >= 90, `${n}: a pond of ${c[B.WATER]}`); assert.ok(c[B.LEAVES] >= 700, `${n}: leaves ${c[B.LEAVES]}`);
-    assert.ok((c[B.ROSE] || 0) + (c[B.DANDELION] || 0) >= 200, `${n}: flowers`); assert.ok(c[B.LAMP] >= 6, `${n}: lamps`);
+    assert.ok((c[B.FLOWER] || 0) + (c[B.SMALL] || 0) >= 200, `${n}: flowers`); assert.ok(c[B.LAMP] >= 6, `${n}: lamps`);
     const f = w.settings.feature, s = w.settings.spot;
     const count = (list, r, y0 = 0, y1 = H) => { let k = 0; for (let y = y0; y < y1; y++) for (let z = s.z - r; z <= s.z + r; z++) for (let x = s.x - r; x <= s.x + r; x++) if (list.includes(w.get(x, y, z))) k++; return k; };
     if (f === 'ring') assert.ok(count([B.TOADSTOOL, B.MUSHROOM], 7) >= 20, `${n}: the ring`);
-    if (f === 'field') assert.ok(count([B.ROSE, B.DANDELION], 15) >= 120, `${n}: the field has ${count([B.ROSE, B.DANDELION], 15)}`);
+    if (f === 'field') assert.ok(count([B.FLOWER, B.SMALL], 15) >= 90, `${n}: the field has ${count([B.FLOWER, B.SMALL], 15)}`);
     if (f === 'blossom') assert.ok(count([B.LEAVES], 9) >= 800, `${n}: the big tree`);
     if (f === 'lookout') assert.ok(count([B.PLANKS], 2) >= 21, `${n}: the deck`);
     if (f === 'stones') { const p = w.settings.pond; let k = 0; for (let z = p.z - 16; z <= p.z + 16; z++) for (let x = p.x - 16; x <= p.x + 16; x++) if ([B.STONE, B.MOSSY].includes(w.get(x, G - 1, z))) k++; assert.ok(k >= 16, `${n}: ${k} stones`); }
@@ -160,4 +161,9 @@ test('recipes: made whole, a hatch date gives a seed, and the choices table matc
   assert.deepEqual(normalise(null).choices, { land: 'meadow', colour: 'dango' }); assert.equal(normalise({ seed: 1.5 }).seed, 1);
   assert.equal(seedFromHatchDate('2026-11-23T15:39:06.585Z'), 1732643716); assert.notEqual(seedFromHatchDate('2026-11-23T15:39:06.586Z'), 1732643716);
   assert.deepEqual(CHOICES.choices.map((c) => c.id), ['land', 'colour']); assert.equal(CHOICES.choices[1].options.length, 8); assert.equal(title({ seed: 3, choices: { colour: 'ink' } }), 'Meadow · Ink · seed 3');
+});
+
+test('the Meadow for people with no pet is the one the owner picked (DG65): the big blossom tree, the tea room', () => {
+  assert.deepEqual(normalise(START_RECIPE), START_RECIPE); assert.equal(START_RECIPE.seed, 64);
+  const w = build(START_RECIPE); assert.equal(w.settings.feature, 'blossom'); assert.deepEqual(w.house, { kind: 'tea' });
 });
