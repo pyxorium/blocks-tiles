@@ -2,7 +2,8 @@
 Draws the blocks (make_terrain.py), the menus, crosshair, player skin, rain, snow and clouds, and zips them.
 Every colour and sprite of a pack lives in THEMES, so a new pack is a new entry (Winter is Storybook with changes).
 Usage: python3 make_pack.py OUT_DIR [theme] [--no-round8] [--no-anims]
-  theme: storybook (the default), winter or mandala (Mandala Blocks' pack, stage 2)
+  theme: storybook (the default), winter, mandala (Mandala Blocks' pack, stage 2), or Dango Blocks' eight: dango-dango
+         (no pet: pink, white and green), dango-lavender, -mint, -peach, -sky, -butter, -rose, -ink (make_dango.py)
   --no-round8: leave out round 8's new textures (slots 96 to 98) and the animations; Storybook then gives version 5's
                pack byte for byte
   --no-anims: leave out the animations (animations.png, animations.txt); each pack then comes out byte for byte as
@@ -18,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import make_terrain
 import make_anims
+import make_dango
 
 
 def S(rows, palette):
@@ -329,6 +331,10 @@ ANIMS_LAMP = {'kind': 'glow', 'slot': 96, 'frames': 8, 'delay': 3, 'ladder': ['G
 THEMES['storybook']['anims'] = [ANIMS_WATER, ANIMS_TORCH, ANIMS_PANE, ANIMS_LAVA, ANIMS_FIRE]
 THEMES['winter']['anims'] = [ANIMS_WATER, ANIMS_LANTERN, ANIMS_PANE, ANIMS_LAVA, ANIMS_FIRE]
 THEMES['mandala']['anims'] = [ANIMS_WATER, ANIMS_LAMP, ANIMS_PANE, ANIMS_LAVA, ANIMS_FIRE]
+for _accent in make_dango.ACCENTS:      # Dango Blocks: menus, the Builder, weather and sky as Storybook's for now
+    THEMES['dango-' + _accent] = dict(THEMES['storybook'], **{
+        'blocks': make_dango.blocks(_accent, STORYBOOK_BLOCKS, _merge), 'zip_dates': {},
+        'anims': [ANIMS_WATER, make_dango.ANIMS_SKEWER, ANIMS_PANE, ANIMS_LAVA, ANIMS_FIRE]})
 ANIMS_ZIP_DATE = (2026, 12, 15, 0, 0, 0)   # the two animation files, in every pack
 
 ZIP_DATE = (2026, 12, 7, 0, 0, 0)   # any pack without its own dates: one fixed date, so it rebuilds byte for byte

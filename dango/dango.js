@@ -1,0 +1,834 @@
+// Dango Blocks: the world generator (stage 2, round 1: the Meadow and both houses).
+//
+//   roll({ seed: 4417, choices: { land: 'meadow', colour: 'mint' } })                      the tea room in the middle (DG51)
+//   roll({ seed: seedFromHatchDate('2026-11-23T15:39:06.585Z'), choices: { … } }, house)     a pet's home: its room's house
+//
+// Two parts. The LAND comes from the recipe alone (seed, land, colour). The HOUSE is a second input, set into the land:
+//   { kind: 'tea' }                                                       the tea room (the default)
+//   { kind: 'room', things: { 'floor-left': 'tv', 'desk-1': 'comicStack', 'desk-2': 'controller' } }
+//                                                                         a pet's room: Atmochi's place names and item names
+// so a room rearranged in Atmochi leaves the land as it was, block for block, outside the house's own plot.
+// The colour changes the haze and clouds only (DG55); which pack is shown (dango-mint…) follows it.
+//
+// The same input always gives the same bytes: in Node, Chrome, Safari and on phones. Whole-number maths only, as in
+// mandala/mandala.js, whose number helpers, file writer and gzip are copied here word for word (that file's version 1 is
+// frozen and stays untouched). VERSION 1 HERE IS NOT FROZEN YET: rounds 1 and 2 of stage 2 may still change it.
+//
+// Rules the land keeps (dango/test/dango.test.mjs checks them):
+//   - no water block has air beside or below it (the game's physics would spread it);
+//   - natural ground steps one block at a time, so the pet can hop up all of it;
+//   - from where you arrive, the house is in clear view; you can walk from there through the door, to the pond and to the
+//     world's special feature. build() rolls the details again (never the seed's look: side, size, feature) until so;
+//   - nothing fades while you play: the game turns shaded grass to dirt, removes shaded flowers and sunlit mushrooms, and
+//     grows saplings, so shaded lawn (and the hills' steps), toadstools and the potted sapling are blocks of the world's own, without physics.
+// Coordinates: x east, z south, y up; the block array is [y][z][x], as ClassiCube stores it.
+
+export const GENERATOR = 'dango';
+export const VERSION = 1;
+export const SIZE = { x: 192, y: 64, z: 192 };   // DG24
+const W = 192, H = 64, L = 192;
+const G = 24;                 // the ground: the first air block above open, level ground
+const C = 96;                 // the house stands in the middle
+const DOOR = { x: C, z: C + 3 };                    // the doorway's column; it faces south
+
+// ---- block ids: ClassiCube's own (0 to 65) ----
+const B = {
+  AIR: 0, STONE: 1, GRASS: 2, DIRT: 3, COBBLE: 4, PLANKS: 5, SAPLING: 6, BEDROCK: 7, WATER: 9 /* still */,
+  SAND: 12, GRAVEL: 13, LOG: 17, LEAVES: 18, GLASS: 20, DANDELION: 37, ROSE: 38, SLAB: 44, BRICK: 45, BOOKSHELF: 47,
+  MOSSY: 48, CRATE: 64, STONE_BRICK: 65,
+  LAMP: 66,                   // Thunderbird Blocks' own light block (the pack's skewer): the same definition as the game's
+};
+
+// ---- the world's own blocks, defined in its file (CPE BlockDefinitions) so they travel with it (DG53) ----
+// ids 100 to 130; no other tile uses them (Thunderbird Blocks 66 to 68, Mandala Blocks 80). The pictures are the Dango
+// pack's slots 112 to 144 (build/make_dango.py, SLOTS), empty in the other packs. THESE NUMBERS ARE SAVED IN EVERY WORLD:
+// add to the end, never renumber. faces: [top, bottom, west, east, north, south].
+const SLOT = {}; ['wall', 'skirt', 'floor', 'tvf', 'tvs', 'tvt', 'ant', 'dlf', 'dt', 'ds', 'drf', 'cs', 'ct', 'gt', 'gs', 'ceil',
+  'boards', 'mat', 'mside', 'cushA', 'cushB', 'tt', 'tl', 'tm', 'tr', 'te', 'pot', 'ps', 'pt', 'vs', 'vt', 'cs2', 'ct2'].forEach((k, i) => { SLOT[k] = 112 + i; });
+export const SLOTS = SLOT;
+const PLANK = 4;
+const OPAQUE = 0, CUTOUT = 1, SPRITE = 5, SOLID = 2, NONE = 0;
+const WOOD = 1, GRASSY = 3, STONY = 4, CLOTH = 7;
+const D = (id, name, faces, o = {}) => ({
+  id, name, faces: faces.length === 1 ? Array(6).fill(faces[0]) : faces, box: o.box || [0, 0, 0, 16, 16, 16],
+  draw: o.draw ?? OPAQUE, collide: o.collide ?? SOLID, light: o.light || 0, sound: o.sound ?? WOOD,
+  shades: o.shades ?? ((o.draw ?? OPAQUE) === OPAQUE && !o.box),
+});
+// wood outside, `inside` in the room; the edges (seen at the door and windows) are wallpaper, as on the approved mockup
+const wallFaces = (inside, side) => { const f = Array(6).fill(SLOT.wall); f[side] = inside; f[side ^ 1] = PLANK; return f; };
+const front = (top, side, face) => [top, top, side, side, side, face];     // furniture faces south, into the room
+export const HOUSE_BLOCKS = [
+  // walls: wood outside, wallpaper inside; -N is the wall you see looking north (the game's auto-rotate picks by facing)
+  D(100, 'House wall-N', wallFaces(SLOT.wall, 5)), D(101, 'House wall-S', wallFaces(SLOT.wall, 4)),
+  D(102, 'House wall-W', wallFaces(SLOT.wall, 3)), D(103, 'House wall-E', wallFaces(SLOT.wall, 2)),
+  D(104, 'House wall, skirting-N', wallFaces(SLOT.skirt, 5)), D(105, 'House wall, skirting-S', wallFaces(SLOT.skirt, 4)),
+  D(106, 'House wall, skirting-W', wallFaces(SLOT.skirt, 3)), D(107, 'House wall, skirting-E', wallFaces(SLOT.skirt, 2)),
+  D(108, 'Cream floor', [SLOT.floor]), D(109, 'Pale boards', [SLOT.boards]),
+  D(110, 'Paper ceiling', [SLOT.ceil], { light: 0x80 | 0x40 | 15 }),        // a soft white light (snag: rooms are gloomy)
+  D(111, 'Television', front(SLOT.tvt, SLOT.tvs, SLOT.tvf), { box: [1, 0, 1, 15, 16, 15], draw: CUTOUT }),
+  D(112, 'Antennas', [SLOT.ant], { box: [0, 0, 8, 16, 16, 9], draw: CUTOUT, collide: NONE }),
+  D(113, 'Desk, left', front(SLOT.dt, SLOT.ds, SLOT.dlf), { box: [0, 0, 1, 16, 16, 15], draw: CUTOUT }),
+  D(114, 'Desk, right', front(SLOT.dt, SLOT.ds, SLOT.drf), { box: [0, 0, 1, 15, 16, 15], draw: CUTOUT }),
+  D(115, 'Comics', front(SLOT.ct, SLOT.cs, SLOT.cs), { box: [4, 0, 4, 12, 6, 12], draw: CUTOUT, sound: CLOTH }),
+  D(116, 'Game controller', front(SLOT.gt, SLOT.gs, SLOT.gs), { box: [3, 0, 5, 13, 3, 11], draw: CUTOUT }),
+  D(117, 'Tatami', [SLOT.mat, SLOT.mside, SLOT.mside, SLOT.mside, SLOT.mside, SLOT.mside], { box: [0, 0, 0, 16, 8, 16], sound: CLOTH }),
+  D(118, 'Round cushion', [SLOT.cushA, SLOT.mside, SLOT.mside, SLOT.mside, SLOT.mside, SLOT.mside], { box: [0, 0, 0, 16, 9, 16], sound: CLOTH }),
+  D(119, 'Round cushion, second', [SLOT.cushB, SLOT.mside, SLOT.mside, SLOT.mside, SLOT.mside, SLOT.mside], { box: [0, 0, 0, 16, 9, 16], sound: CLOTH }),
+  D(120, 'Low table, left', [SLOT.tt, SLOT.tt, SLOT.te, SLOT.te, SLOT.tl, SLOT.tl], { box: [0, 0, 1, 16, 16, 15], draw: CUTOUT }),
+  D(121, 'Low table, middle', [SLOT.tt, SLOT.tt, SLOT.te, SLOT.te, SLOT.tm, SLOT.tm], { box: [0, 0, 1, 16, 16, 15], draw: CUTOUT }),
+  D(122, 'Low table, right', [SLOT.tt, SLOT.tt, SLOT.te, SLOT.te, SLOT.tr, SLOT.tr], { box: [0, 0, 1, 16, 16, 15], draw: CUTOUT }),
+  D(123, 'Teapot', [SLOT.pot], { draw: SPRITE, collide: NONE, sound: STONY }),
+  D(124, 'Plate of dango', front(SLOT.pt, SLOT.ps, SLOT.ps), { box: [1, 0, 1, 15, 2, 15], draw: CUTOUT, sound: STONY }),
+  D(125, 'Tea cup', front(SLOT.ct2, SLOT.cs2, SLOT.cs2), { box: [5, 0, 5, 10, 4, 10], draw: CUTOUT, sound: STONY }),
+  D(126, 'Planter', front(SLOT.vt, SLOT.vs, SLOT.vs), { box: [2, 0, 2, 14, 16, 14], draw: CUTOUT, sound: STONY }),
+  // plants and lawn that stay as they are (no physics)
+  D(127, 'Potted blossom', [15], { draw: SPRITE, collide: NONE, sound: GRASSY }),
+  D(128, 'Toadstool', [28], { draw: SPRITE, collide: NONE, sound: GRASSY }),
+  D(129, 'Little mushroom', [29], { draw: SPRITE, collide: NONE, sound: GRASSY }),
+  D(130, 'Soft lawn', [0, 2, 0, 0, 0, 0], { sound: GRASSY }),        // green on its sides too: the steps of the hills
+];
+const LAMP_BLOCK = D(66, 'Torch', [96], { draw: SPRITE, collide: NONE, light: 0x80 | 14 });   // as the game defines it itself
+const H_ = { WALL: { N: 100, S: 101, W: 102, E: 103 }, SKIRT: { N: 104, S: 105, W: 106, E: 107 }, FLOOR: 108, BOARDS: 109, CEIL: 110,
+  TV: 111, ANT: 112, DESK_L: 113, DESK_R: 114, COMICS: 115, PAD: 116, MAT: 117, CUSH_A: 118, CUSH_B: 119, TABLE_L: 120, TABLE_M: 121,
+  TABLE_R: 122, POT: 123, PLATE: 124, CUP: 125, PLANTER: 126, POTTED: 127, TOADSTOOL: 128, MUSHROOM: 129, LAWN: 130 };
+export const BLOCKS = { ...B, ...H_ };
+const DEF = new Map([...HOUSE_BLOCKS, LAMP_BLOCK].map((d) => [d.id, d]));
+const PLANTS = new Set([B.SAPLING, B.DANDELION, B.ROSE]);
+export const passable = (b) => b === B.AIR || PLANTS.has(b) || (DEF.has(b) && DEF.get(b).collide === NONE);
+const shades = (b) => (DEF.has(b) ? DEF.get(b).shades : b !== B.AIR && b !== B.GLASS && b !== B.LEAVES && b !== B.WATER && !PLANTS.has(b));
+
+// ---- the colours (Atmochi's seven, and the dango's own) and the sky ----
+const COLOURS = {
+  dango: { label: 'Dango', accent: '#f9bdd0' }, lavender: { label: 'Lavender', accent: '#cdb6f4' }, mint: { label: 'Mint', accent: '#97dfc6' },
+  peach: { label: 'Peach', accent: '#fdbd98' }, sky: { label: 'Sky', accent: '#a3d1f8' }, butter: { label: 'Butter', accent: '#f9dc85' },
+  rose: { label: 'Rose', accent: '#f698ad' }, ink: { label: 'Ink', accent: '#9d8dd8' },
+};
+function mixHex(a, b, n) {      // n hundredths of the way from a to b, in whole numbers
+  let out = '#';
+  for (let i = 1; i < 7; i += 2) { const p = parseInt(a.slice(i, i + 2), 16), q = parseInt(b.slice(i, i + 2), 16); out += idiv(p * (100 - n) + q * n + 50, 100).toString(16).padStart(2, '0'); }
+  return out;
+}
+// One soft sky for all; the haze and clouds lean towards the colour; the sunlight and shade are the same for everyone (DG55).
+export function skyOf(colour) {
+  const a = COLOURS[colour].accent;
+  return { Sky: '#bcdff6', Fog: mixHex('#f3f3f0', a, 34), Cloud: mixHex('#ffffff', a, 30), Sunlight: '#fffefa', Ambient: '#a09dab' };
+}
+
+// ---- the lands and their special features (DG25, DG54). Woods and Shore come in round 2. ----
+export const FEATURES = {
+  ring: 'a mushroom ring', field: 'a flower field', blossom: 'a big blossom tree on a hill', stones: 'stepping stones across the pond', lookout: 'a lookout',
+};
+export const LANDS = { meadow: { label: 'Meadow', features: Object.keys(FEATURES) } };
+
+// The table the "New world" screen draws its buttons from (as Mandala Blocks' CHOICES).
+export const CHOICES = {
+  generator: GENERATOR, version: VERSION,
+  choices: [
+    { id: 'land', label: 'Land', options: Object.keys(LANDS).map((k) => ({ id: k, label: LANDS[k].label })) },
+    { id: 'colour', label: 'Colour', options: Object.keys(COLOURS).map((k) => ({ id: k, label: COLOURS[k].label })) },
+  ],
+};
+
+// ---- whole-number maths ----
+// Angles: a full turn is 3072 steps (a quarter 768), so 4, 6, 8 and 12 points all divide it exactly.
+const TURN = 3072, QTR = 768;
+// cos of 0..768 steps (a quarter turn), times 16384, rounded: written out once, never computed here.
+const COS = [
+  16384, 16384, 16384, 16384, 16383, 16383, 16383, 16382, 16382, 16381, 16381, 16380, 16379, 16378, 16377, 16376, 16375, 16374, 16373, 16372, 16370, 16369, 16367, 16366,
+  16364, 16363, 16361, 16359, 16357, 16355, 16353, 16351, 16349, 16347, 16344, 16342, 16340, 16337, 16335, 16332, 16329, 16326, 16324, 16321, 16318, 16315, 16312, 16308,
+  16305, 16302, 16298, 16295, 16291, 16288, 16284, 16280, 16277, 16273, 16269, 16265, 16261, 16257, 16252, 16248, 16244, 16239, 16235, 16230, 16226, 16221, 16216, 16212,
+  16207, 16202, 16197, 16192, 16186, 16181, 16176, 16171, 16165, 16160, 16154, 16148, 16143, 16137, 16131, 16125, 16119, 16113, 16107, 16101, 16095, 16088, 16082, 16076,
+  16069, 16063, 16056, 16049, 16042, 16036, 16029, 16022, 16015, 16008, 16000, 15993, 15986, 15979, 15971, 15964, 15956, 15948, 15941, 15933, 15925, 15917, 15909, 15901,
+  15893, 15885, 15877, 15868, 15860, 15851, 15843, 15834, 15826, 15817, 15808, 15799, 15791, 15782, 15772, 15763, 15754, 15745, 15736, 15726, 15717, 15707, 15698, 15688,
+  15679, 15669, 15659, 15649, 15639, 15629, 15619, 15609, 15599, 15588, 15578, 15568, 15557, 15547, 15536, 15525, 15515, 15504, 15493, 15482, 15471, 15460, 15449, 15438,
+  15426, 15415, 15404, 15392, 15381, 15369, 15357, 15346, 15334, 15322, 15310, 15298, 15286, 15274, 15262, 15250, 15237, 15225, 15213, 15200, 15188, 15175, 15162, 15150,
+  15137, 15124, 15111, 15098, 15085, 15072, 15059, 15046, 15032, 15019, 15005, 14992, 14978, 14965, 14951, 14937, 14924, 14910, 14896, 14882, 14868, 14854, 14839, 14825,
+  14811, 14797, 14782, 14768, 14753, 14739, 14724, 14709, 14694, 14680, 14665, 14650, 14635, 14619, 14604, 14589, 14574, 14558, 14543, 14528, 14512, 14497, 14481, 14465,
+  14449, 14434, 14418, 14402, 14386, 14370, 14354, 14337, 14321, 14305, 14288, 14272, 14256, 14239, 14222, 14206, 14189, 14172, 14155, 14138, 14121, 14104, 14087, 14070,
+  14053, 14036, 14018, 14001, 13984, 13966, 13949, 13931, 13913, 13896, 13878, 13860, 13842, 13824, 13806, 13788, 13770, 13752, 13733, 13715, 13697, 13678, 13660, 13641,
+  13623, 13604, 13585, 13567, 13548, 13529, 13510, 13491, 13472, 13453, 13434, 13415, 13395, 13376, 13357, 13337, 13318, 13298, 13279, 13259, 13239, 13219, 13200, 13180,
+  13160, 13140, 13120, 13100, 13079, 13059, 13039, 13019, 12998, 12978, 12957, 12937, 12916, 12896, 12875, 12854, 12833, 12813, 12792, 12771, 12750, 12729, 12707, 12686,
+  12665, 12644, 12622, 12601, 12580, 12558, 12537, 12515, 12493, 12472, 12450, 12428, 12406, 12384, 12362, 12340, 12318, 12296, 12274, 12252, 12229, 12207, 12185, 12162,
+  12140, 12117, 12095, 12072, 12049, 12027, 12004, 11981, 11958, 11935, 11912, 11889, 11866, 11843, 11820, 11797, 11773, 11750, 11727, 11703, 11680, 11656, 11633, 11609,
+  11585, 11562, 11538, 11514, 11490, 11466, 11442, 11418, 11394, 11370, 11346, 11322, 11297, 11273, 11249, 11224, 11200, 11175, 11151, 11126, 11102, 11077, 11052, 11028,
+  11003, 10978, 10953, 10928, 10903, 10878, 10853, 10828, 10803, 10778, 10752, 10727, 10702, 10676, 10651, 10625, 10600, 10574, 10549, 10523, 10497, 10471, 10446, 10420,
+  10394, 10368, 10342, 10316, 10290, 10264, 10238, 10212, 10185, 10159, 10133, 10106, 10080, 10054, 10027, 10001, 9974, 9947, 9921, 9894, 9867, 9841, 9814, 9787,
+  9760, 9733, 9706, 9679, 9652, 9625, 9598, 9571, 9543, 9516, 9489, 9461, 9434, 9407, 9379, 9352, 9324, 9297, 9269, 9241, 9214, 9186, 9158, 9130,
+  9102, 9075, 9047, 9019, 8991, 8963, 8935, 8906, 8878, 8850, 8822, 8794, 8765, 8737, 8709, 8680, 8652, 8623, 8595, 8566, 8538, 8509, 8480, 8452,
+  8423, 8394, 8366, 8337, 8308, 8279, 8250, 8221, 8192, 8163, 8134, 8105, 8076, 8046, 8017, 7988, 7959, 7929, 7900, 7871, 7841, 7812, 7782, 7753,
+  7723, 7694, 7664, 7635, 7605, 7575, 7545, 7516, 7486, 7456, 7426, 7396, 7366, 7336, 7307, 7276, 7246, 7216, 7186, 7156, 7126, 7096, 7066, 7035,
+  7005, 6975, 6944, 6914, 6884, 6853, 6823, 6792, 6762, 6731, 6701, 6670, 6639, 6609, 6578, 6547, 6517, 6486, 6455, 6424, 6394, 6363, 6332, 6301,
+  6270, 6239, 6208, 6177, 6146, 6115, 6084, 6053, 6021, 5990, 5959, 5928, 5897, 5865, 5834, 5803, 5771, 5740, 5708, 5677, 5646, 5614, 5583, 5551,
+  5520, 5488, 5456, 5425, 5393, 5362, 5330, 5298, 5266, 5235, 5203, 5171, 5139, 5108, 5076, 5044, 5012, 4980, 4948, 4916, 4884, 4852, 4820, 4788,
+  4756, 4724, 4692, 4660, 4628, 4595, 4563, 4531, 4499, 4467, 4434, 4402, 4370, 4338, 4305, 4273, 4240, 4208, 4176, 4143, 4111, 4078, 4046, 4013,
+  3981, 3948, 3916, 3883, 3851, 3818, 3786, 3753, 3720, 3688, 3655, 3622, 3590, 3557, 3524, 3492, 3459, 3426, 3393, 3361, 3328, 3295, 3262, 3229,
+  3196, 3163, 3131, 3098, 3065, 3032, 2999, 2966, 2933, 2900, 2867, 2834, 2801, 2768, 2735, 2702, 2669, 2636, 2603, 2570, 2537, 2503, 2470, 2437,
+  2404, 2371, 2338, 2305, 2271, 2238, 2205, 2172, 2139, 2105, 2072, 2039, 2006, 1972, 1939, 1906, 1872, 1839, 1806, 1773, 1739, 1706, 1673, 1639,
+  1606, 1573, 1539, 1506, 1472, 1439, 1406, 1372, 1339, 1306, 1272, 1239, 1205, 1172, 1138, 1105, 1072, 1038, 1005, 971, 938, 904, 871, 837,
+  804, 770, 737, 704, 670, 637, 603, 570, 536, 503, 469, 436, 402, 369, 335, 302, 268, 235, 201, 168, 134, 101, 67, 34,
+  0,
+];
+function cosT(a) {
+  a = ((a % TURN) + TURN) % TURN;
+  if (a <= QTR) return COS[a];
+  if (a <= 2 * QTR) return -COS[2 * QTR - a];
+  if (a <= 3 * QTR) return -COS[a - 2 * QTR];
+  return COS[TURN - a];
+}
+function sinT(a) { return cosT(a - QTR); }
+
+// The angle of (x, y) in steps, 0..3071; exactly symmetric under quarter turns and mirrors.
+function iatan2(y, x) {
+  let ax = Math.abs(x), ay = Math.abs(y), swap = false;
+  if (ay > ax) { const t = ax; ax = ay; ay = t; swap = true; }
+  let lo = 0, hi = QTR / 2;
+  while (lo < hi) {                           // the largest a with tan(a) <= ay / ax
+    const m = (lo + hi + 1) >> 1;
+    if (ay * COS[m] >= ax * COS[QTR - m]) lo = m; else hi = m - 1;
+  }
+  let a = swap ? QTR - lo : lo;
+  if (x < 0) a = 2 * QTR - a;
+  if (y < 0) a = (TURN - a) % TURN;
+  return a;
+}
+
+// The exact whole-number square root (floor).
+function isqrt(n) {
+  if (n <= 0) return 0;
+  let s = Math.floor(Math.sqrt(n));
+  while (s * s > n) s--;
+  while ((s + 1) * (s + 1) <= n) s++;
+  return s;
+}
+function idiv(a, b) { return Math.floor(a / b); }   // whole numbers only; exact for these sizes
+
+// Seeded random numbers (mulberry32) and a hash for decisions tied to a place in the wedge.
+function rng(seed) {
+  let s = seed >>> 0;
+  const next = () => {
+    s = (s + 0x6D2B79F5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return (t ^ (t >>> 14)) >>> 0;
+  };
+  return {
+    next,
+    int(lo, hi) { return lo + (next() % (hi - lo + 1)); },     // lo..hi, both included
+    pick(list) { return list[next() % list.length]; },
+    chance(n, d) { return next() % d < n; },                   // n in d
+  };
+}
+function hash(...ks) {
+  let h = 0x811C9DC5;
+  for (const k of ks) { h = Math.imul(h ^ (k | 0), 0x01000193); h ^= h >>> 13; h = Math.imul(h, 0x5BD1E995); h ^= h >>> 15; }
+  return h >>> 0;
+}
+// Smooth noise in whole numbers (for Rivers): a hashed value at each corner of a grid of `cell` blocks,
+// blended with a whole-number smoothstep; 0..1023.
+function smooth(t, cell) { const u = idiv(t * 1024, cell); return idiv(u * u * (3072 - 2 * u), 1048576); }
+function noise2(s, x, z, cell) {
+  const i = Math.floor(x / cell), j = Math.floor(z / cell);
+  const u = smooth(x - i * cell, cell), v = smooth(z - j * cell, cell);
+  const a = hash(s, i, j) & 1023, b = hash(s, i + 1, j) & 1023, c = hash(s, i, j + 1) & 1023, d = hash(s, i + 1, j + 1) & 1023;
+  const top = a * (1024 - u) + b * u, bot = c * (1024 - u) + d * u;
+  return (top * (1024 - v) + bot * v) >> 20;
+}
+function fbm(s, x, z, cell) {   // three octaves
+  return idiv(noise2(s, x, z, cell) * 4 + noise2(s + 1, x, z, cell >> 1) * 2 + noise2(s + 2, x, z, cell >> 2), 7);
+}
+function strHash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0; return h; }
+
+// A pet's own seed: its hatch date, letter by letter (DG9). 0 to 2147483647, as a typed seed.
+export function seedFromHatchDate(iso) { return hash(strHash(String(iso)), 0x44414e47) & 0x7fffffff; }
+
+// ---- checking a recipe and a house ----
+export function normalise(recipe) {
+  const c = (recipe && recipe.choices) || {};
+  const land = Object.hasOwn(LANDS, c.land) ? c.land : 'meadow';
+  const colour = Object.hasOwn(COLOURS, c.colour) ? c.colour : 'dango';
+  const seed = Number.isInteger(recipe && recipe.seed) ? recipe.seed & 0x7fffffff : 1;
+  return { generator: GENERATOR, version: VERSION, seed, choices: { land, colour } };
+}
+export function title(recipe) {
+  const r = normalise(recipe);
+  return `${LANDS[r.choices.land].label} · ${COLOURS[r.choices.colour].label} · seed ${r.seed}`;
+}
+
+// ---- the world being built ----
+function makeWorld() {
+  const blocks = new Uint8Array(W * H * L);
+  const idx = (x, y, z) => (y * L + z) * W + x;
+  const inside = (x, y, z) => x >= 0 && x < W && y >= 0 && y < H && z >= 0 && z < L;
+  return {
+    blocks,
+    set(x, y, z, b) { if (inside(x, y, z)) blocks[idx(x, y, z)] = b; },
+    get(x, y, z) { return inside(x, y, z) ? blocks[idx(x, y, z)] : 0; },
+  };
+}
+const dist2 = (x, z, a, b) => (x - a) * (x - a) + (z - b) * (z - b);
+const away = (a, b) => { const d = Math.abs(a - b) % TURN; return Math.min(d, TURN - d); };      // between two angles, in steps
+const along = (from, angle, d) => ({ x: from.x + ((d * cosT(angle) + 8192) >> 14), z: from.z + ((d * sinT(angle) + 8192) >> 14) });
+function toSegment(x, z, p, q) {                    // distance from a column to a line between two, in half-blocks
+  const ux = q.x - p.x, uz = q.z - p.z, l2 = ux * ux + uz * uz;
+  let t = l2 ? idiv(((x - p.x) * ux + (z - p.z) * uz) * 1024, l2) : 0; t = Math.max(0, Math.min(1024, t));
+  const dx = (x - p.x) * 1024 - ux * t, dz = (z - p.z) * 1024 - uz * t;
+  return isqrt(idiv(dx * dx + dz * dz, 262144));
+}
+const ramp = (v, lo, hi) => (v <= lo ? 0 : v >= hi ? 1024 : idiv((v - lo) * 1024, hi - lo));   // 0 at lo, 1024 at hi
+function bend(a, b, c, step) {                      // points along a curve from a to c, pulled towards b
+  const n = Math.max(8, 2 * (Math.abs(a.x - b.x) + Math.abs(a.z - b.z) + Math.abs(c.x - b.x) + Math.abs(c.z - b.z))), out = [];
+  for (let t = 0; t <= n; t++) {
+    const u = n - t, f = (k) => idiv(2 * (u * u * a[k] + 2 * t * u * b[k] + t * t * c[k]) + n * n, 2 * n * n);
+    const p = { x: f('x'), z: f('z') }, last = out[out.length - 1];
+    if (!last || last.x !== p.x || last.z !== p.z) out.push(p);
+  }
+  return out;
+}
+
+// ---- what the seed decides (DG54): the same ingredients, arranged differently ----
+const SOUTH = QTR;
+function rollMeadow(seed, tries) {
+  const R = rng(hash(seed, strHash('meadow')));     // the look: never changes with tries
+  const feature = R.pick(LANDS.meadow.features);
+  const arriveAt = SOUTH + R.int(-280, 280);        // up to 33 degrees either side of straight out of the door
+  const sides = [0, 384, 1152, 1536, 1920, 2688].filter((a) => away(a, arriveAt) >= 460);     // E, SE, SW, W, NW, NE
+  const pondAt = R.pick(sides) + R.int(-70, 70);
+  const pondSize = feature === 'stones' ? R.int(9, 11) : R.int(6, 10);
+  const roll_ = R.int(0, 3);                        // how much the hills roll: nearly flat, soft, rolling, proper hills
+  const rise = [R.int(2, 3), R.int(5, 6), R.int(8, 9), R.int(12, 14)][roll_];
+  const S = rng(hash(seed, strHash('meadow'), 77, tries));   // the details: rolled again if the world doesn't pass
+  const spots = []; for (let a = 0; a < TURN; a += 128) if (away(a, pondAt) >= 620 && away(a, arriveAt) >= 420) spots.push(a);
+  return {
+    feature, arriveAt, pondAt, pondSize, rise,
+    arriveFar: S.int(22, 26), pondFar: pondSize + S.int(13, 17),
+    pondLong: S.int(60, 230), pondTurn: S.int(0, TURN - 1), pondWob: S.int(40, 130), pondWobTurn: S.int(0, TURN - 1),
+    featureAt: S.pick(spots) + S.int(-50, 50),
+    featureFar: feature === 'ring' ? S.int(24, 32) : feature === 'field' ? S.int(28, 38) : S.int(38, 48),
+    sway: S.int(-9, 9), sway2: S.int(-10, 10), trees: S.int(34, 48), land: S.next(), scatter: S.next(),
+  };
+}
+
+// ---- the Meadow ----
+function meadow(w, k, house) {
+  const home = { x: C, z: C }, gate = { x: DOOR.x, z: DOOR.z + 1 };
+  const start = along(gate, k.arriveAt, k.arriveFar), pond = along(home, k.pondAt, k.pondFar);
+  const isStones = k.feature === 'stones';
+  const spot = isStones ? along(home, k.pondAt, k.pondFar + k.pondSize + 6) : along(home, k.featureAt, k.featureFar);
+  const pondEdge = (x, z) => {                      // how far inside the pond, in 1/16 blocks (below 0: outside)
+    const dx = x - pond.x, dz = z - pond.z, r = isqrt((dx * dx + dz * dz) * 256);
+    if (r > k.pondSize * 22 + 280) return -999;     // well away from it
+    const a = iatan2(dz, dx);
+    return k.pondSize * 16 + ((k.pondSize * (k.pondLong * cosT(2 * a - k.pondTurn) + k.pondWob * cosT(3 * a + k.pondWobTurn))) >> 20) - r;
+  };
+
+  // the ground: soft hills, level round the house, the pond, the way in and the map's edge
+  const h = new Int16Array(W * L);
+  for (let z = 0; z < L; z++) for (let x = 0; x < W; x++) {
+    const wx = x + ((noise2(k.land + 20, x, z, 34) - 512) >> 5), wz = z + ((noise2(k.land + 21, x, z, 34) - 512) >> 5);   // bent a little, so
+    const n = idiv(noise2(k.land, wx, wz, 46) * 3 + noise2(k.land + 9, wx, wz, 23), 4);                              // no hill has a straight side
+    const edge = Math.min(x, z, W - 1 - x, L - 1 - z), far = isqrt(dist2(wx, wz, C, C));
+    let m = Math.min(ramp(isqrt(dist2(x, z, home.x, home.z) * 4), 34, 100), ramp(edge, 3, 12), ramp(96 - far + ((wx - x) >> 1), 4, 34), ramp(toSegment(x, z, gate, start), 12, 44), ramp(-pondEdge(x, z), 40, 256));
+    if (k.feature === 'ring') m = Math.min(m, ramp(isqrt(dist2(x, z, spot.x, spot.z) * 4), 14, 40));
+    let up = idiv(Math.max(0, n - 330) * k.rise * m, 560 * 1024);
+    if (k.feature === 'blossom' || k.feature === 'lookout') {   // a hill of its own
+      const tree = k.feature === 'blossom', d = isqrt(dist2(x, z, spot.x, spot.z) * 256);
+      up = Math.max(up, (tree ? 8 : 5) - idiv(Math.max(0, d - (tree ? 52 : 140)), tree ? 31 : 26));
+    }
+    h[z * W + x] = G + Math.max(0, Math.min(18, up));
+  }
+  for (const [from, step] of [[0, 1], [W * L - 1, -1]]) {        // no step higher than one block (two sweeps are enough)
+    for (let i = 0, c = from; i < W * L; i++, c += step) {
+      const x = c % W, z = idiv(c, W), px = x - step, pz = z - step;
+      if (px >= 0 && px < W) h[c] = Math.min(h[c], h[z * W + px] + 1);
+      if (pz >= 0 && pz < L) h[c] = Math.min(h[c], h[pz * W + x] + 1);
+    }
+  }
+  const top = (x, z) => h[z * W + x];
+
+  const used = new Uint8Array(W * L);               // 1 path, 2 pond and its bank, 3 the house's plot, 4 the feature
+  const mark = (x, z, v) => { if (x >= 0 && x < W && z >= 0 && z < L) used[z * W + x] = v; };
+  const at = (x, z) => (x >= 0 && x < W && z >= 0 && z < L ? used[z * W + x] : 9);
+  for (let z = 0; z < L; z++) for (let x = 0; x < W; x++) {
+    const t = top(x, z);
+    w.set(x, 0, z, B.BEDROCK);
+    for (let y = 1; y < t - 4; y++) w.set(x, y, z, B.STONE);
+    for (let y = t - 4; y < t - 1; y++) w.set(x, y, z, B.DIRT);
+    w.set(x, t - 1, z, B.GRASS);
+    const e = pondEdge(x, z);
+    if (e > 0) {
+      const deep = Math.min(3, 1 + (e >> 5));
+      for (let y = G - 1; y >= G - deep; y--) w.set(x, y, z, B.WATER);
+      w.set(x, G - deep - 1, z, B.SAND); mark(x, z, 2);
+    } else if (e > -30 && noise2(k.land + 5, x, z, 7) > 420) { w.set(x, t - 1, z, B.SAND); mark(x, z, 2); }
+    else if (e > -30) mark(x, z, 2);
+  }
+
+  // the hills' steps are green on their sides (the pack's grass block shows its dirt, which makes far hills look brown)
+  for (let z = 1; z < L - 1; z++) for (let x = 1; x < W - 1; x++) {
+    const t = top(x, z); if (w.get(x, t - 1, z) !== B.GRASS) continue;
+    if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => top(x + a, z + b) < t || w.get(x + a, t - 1, z + b) === B.WATER)) w.set(x, t - 1, z, H_.LAWN);
+  }
+
+  // the house's plot
+  for (let z = C - 10; z <= C + 5; z++) for (let x = C - 7; x <= C + 7; x++) mark(x, z, 3);
+
+  // the paths
+  const pave = (pts, wide, fade) => pts.forEach((p, i) => {
+    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+      const x = p.x + dx, z = p.z + dz, d = dx * dx + dz * dz, v = hash(k.scatter, x, z) % 100;
+      if (d > wide || (d === wide && v < 45) || at(x, z) === 9) continue;
+      if (fade && v < idiv(100 * i, pts.length)) continue;
+      const t = top(x, z), was = w.get(x, t - 1, z);
+      if (was !== B.GRASS && was !== B.SAND && was !== H_.LAWN) continue;
+      w.set(x, t - 1, z, v % 7 === 0 ? B.STONE_BRICK : B.GRAVEL); mark(x, z, 1);
+    }
+  });
+  const way = bend(gate, { x: gate.x + k.sway, z: gate.z + idiv(k.arriveFar * 6, 10) }, start);
+  pave(way, 2);
+  const beyond = along(start, k.arriveAt, 30), side = along(start, k.arriveAt, 15);
+  pave(bend(start, { x: side.x + k.sway2, z: side.z }, { x: beyond.x - k.sway2, z: beyond.z }), 2, true);
+  const shore = (() => {                            // the pond's bank nearest the way in
+    let best = null;
+    for (const p of way.slice(6)) { const d = dist2(p.x, p.z, pond.x, pond.z); if (!best || d < best.d) best = { d, p }; }
+    return best.p;
+  })();
+  const nearShore = isStones ? along(home, k.pondAt, k.pondFar - k.pondSize - 1) : pond;
+  const mid = (a, b, s) => ({ x: idiv(a.x + b.x, 2) + s, z: idiv(a.z + b.z, 2) + s });
+  const beside = Math.sign(cosT(k.pondAt)) || 1;    // which side of the house the pond is on
+  const round = (to) => ({ x: C + (to.x >= C ? 13 : -13), z: C + 2 });
+  const lane = (to, from) => {                      // a lane from the front of the house, round its corner if need be
+    if (to.z > C + 6) return bend(from, mid(from, to, k.sway >> 1), to);
+    const r = round(to);
+    return [...bend(gate, { x: idiv(gate.x + r.x, 2), z: gate.z + 4 }, r), ...bend(r, { x: r.x + (to.x >= C ? 3 : -3), z: idiv(r.z + to.z, 2) }, to)];
+  };
+  pave(lane(nearShore, shore.z > C + 10 && pond.z > C + 6 ? shore : gate), 1);
+  const foot = k.feature === 'lookout' ? { x: spot.x, z: spot.z + (spot.z > C ? -10 : 10) } : spot;      // the lookout: the foot of its stairs
+  if (!isStones) pave(lane(foot, gate), 1);
+
+  buildHouse(w, house);
+
+  // the special feature
+  const claim = (r) => { for (let z = spot.z - r; z <= spot.z + r; z++) for (let x = spot.x - r; x <= spot.x + r; x++) if (dist2(x, z, spot.x, spot.z) <= r * r && at(x, z) === 0) mark(x, z, 4); };
+  const plant = (x, z, b) => { const t = top(x, z); if (w.get(x, t - 1, z) === B.GRASS && w.get(x, t, z) === B.AIR) w.set(x, t, z, b); };
+  const lamp = (x, z) => { const t = top(x, z), g = w.get(x, t - 1, z); if (w.get(x, t, z) === B.AIR && g !== B.WATER && g !== B.AIR) w.set(x, t, z, B.LAMP); };
+  let reach = { x: spot.x, z: spot.z };             // where the feature is reached (for the walking check)
+  if (k.feature === 'ring') {
+    claim(8);
+    for (let z = -6; z <= 6; z++) for (let x = -6; x <= 6; x++) {
+      const d = x * x + z * z, v = hash(k.scatter, 31, x, z) % 10;
+      if (d >= 22 && d <= 31) { w.set(spot.x + x, top(spot.x + x, spot.z + z) - 1, spot.z + z, B.GRASS); w.set(spot.x + x, G, spot.z + z, v < 6 ? H_.TOADSTOOL : H_.MUSHROOM); }
+      else if (d < 22) { w.set(spot.x + x, G - 1, spot.z + z, B.GRASS); if (d > 4 && v < 2) w.set(spot.x + x, G, spot.z + z, B.DANDELION); }
+    }
+    for (const [x, z] of [[0, 0], [1, 0], [0, 1], [1, 1]]) w.set(spot.x + x, G - 1, spot.z + z, B.MOSSY);
+    w.set(spot.x, G, spot.z, B.LAMP);
+    // a gap in the ring, on the side towards the house
+    const gx = Math.sign(C - spot.x), gz = Math.sign(C - spot.z);
+    for (let i = 3; i <= 6; i++) for (const s of [0, 1]) { const x = spot.x + gx * i * (Math.abs(C - spot.x) >= Math.abs(C - spot.z) ? 1 : 0) + (Math.abs(C - spot.x) >= Math.abs(C - spot.z) ? 0 : s), z = spot.z + gz * i * (Math.abs(C - spot.x) >= Math.abs(C - spot.z) ? 0 : 1) + (Math.abs(C - spot.x) >= Math.abs(C - spot.z) ? s : 0); w.set(x, G, z, B.AIR); }
+    reach = { x: spot.x + 1, z: spot.z + 1 };
+  } else if (k.feature === 'field') {
+    claim(15);
+    for (let z = -11; z <= 11; z++) for (let x = -15; x <= 15; x++) {
+      const e = x * x * 121 + z * z * 225, X = spot.x + x, Z = spot.z + z;
+      if (e > 27225 || at(X, Z) === 9 || at(X, Z) === 2) continue;
+      const band = noise2(k.scatter, X, Z, 9), v = hash(k.scatter, X, Z, 5) % 100;
+      if (v < (e < 16000 ? 72 : 42)) plant(X, Z, band > 512 ? B.ROSE : B.DANDELION);
+    }
+    lamp(spot.x - 1, spot.z); lamp(spot.x + 7, spot.z + 3); lamp(spot.x - 8, spot.z - 3);
+  } else if (k.feature === 'blossom') {
+    claim(9);
+    bigTree(w, spot.x, top(spot.x, spot.z), spot.z, k.scatter, top);
+    for (let i = 0; i < 26; i++) { const v = hash(k.scatter, 41, i); plant(spot.x + (v % 17) - 8, spot.z + ((v >> 8) % 17) - 8, (v >> 16) % 3 ? B.ROSE : B.DANDELION); }
+    reach = { x: spot.x + 3, z: spot.z + 3 };
+    lamp(spot.x + 3, spot.z - 2); lamp(spot.x - 2, spot.z + 3);
+  } else if (k.feature === 'lookout') {
+    claim(9);
+    reach = lookout(w, spot, top);
+  } else {                                          // stepping stones, from the near bank to the far one
+    claim(5);
+    const far = k.pondFar + k.pondSize * 2;
+    for (let d = k.pondFar - k.pondSize * 2, last = -9; d <= far; d++) {
+      const p = along(home, k.pondAt, d);
+      if (w.get(p.x, G - 1, p.z) !== B.WATER || d - last < 3) continue;
+      last = d;
+      for (const [x, z] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+        if (w.get(p.x + x, G - 1, p.z + z) !== B.WATER) continue;
+        for (let y = G - 1; w.get(p.x + x, y, p.z + z) === B.WATER; y--) w.set(p.x + x, y, p.z + z, y === G - 1 && hash(k.scatter, p.x + x, p.z + z) % 3 === 0 ? B.MOSSY : B.STONE);
+      }
+    }
+    for (let i = 0; i < 22; i++) { const v = hash(k.scatter, 43, i); plant(spot.x + (v % 9) - 4, spot.z + ((v >> 8) % 9) - 4, (v >> 16) % 2 ? B.ROSE : B.DANDELION); }
+    lamp(spot.x, spot.z);
+    reach = nearShore;
+  }
+
+  // steps in the paths become half-steps, so you walk up them without a jump
+  for (let z = 1; z < L - 1; z++) for (let x = 1; x < W - 1; x++) {
+    if (used[z * W + x] !== 1 || w.get(x, top(x, z), z) !== B.AIR) continue;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (used[(z + dz) * W + x + dx] === 1 && top(x + dx, z + dz) === top(x, z) + 1) { w.set(x, top(x, z), z, B.SLAB); break; }
+  }
+
+  // the lamps: beside the door, along the way in, by the pond
+  lamp(C - 1, DOOR.z + 1); lamp(C + 1, DOOR.z + 1);
+  for (let i = 9, s = 1; i < way.length - 5; i += 9, s = -s) {
+    const p = way[i], q = way[i - 2], dx = p.x - q.x, dz = p.z - q.z;
+    for (let r = 2; r <= 4; r++) { const x = p.x + (Math.abs(dz) >= Math.abs(dx) ? s * r : 0), z = p.z + (Math.abs(dz) >= Math.abs(dx) ? 0 : s * r); if (at(x, z) === 0) { lamp(x, z); mark(x, z, 5); break; } }
+  }
+  for (const a of [k.pondAt + QTR, k.pondAt - QTR]) for (let d = 3; d < 20; d++) { const p = along(pond, a, d); if (pondEdge(p.x, p.z) < -20) { if (at(p.x, p.z) !== 1) lamp(p.x, p.z); break; } }
+
+  // the garden round the house (as on the approved mockup), then flowers in drifts, thicker near home
+  for (const [x, z, b] of [[-2, 5, B.ROSE], [-3, 4, B.DANDELION], [-5, 7, B.ROSE], [3, 5, B.ROSE], [4, 4, B.DANDELION], [5, 8, B.ROSE], [-5, 3, B.ROSE], [6, 2, B.DANDELION],
+    [-6, -2, B.DANDELION], [6, -4, B.ROSE], [-4, 9, B.DANDELION], [7, 5, B.DANDELION]]) if (at(C + x, C + z) !== 1) plant(C + x, C + z, b);
+  for (let z = 2; z < L - 2; z++) for (let x = 2; x < W - 2; x++) {
+    if (at(x, z) === 1 || at(x, z) === 3 || at(x, z) === 4 || at(x, z) === 5) continue;
+    const near = idiv(isqrt(dist2(x, z, C, C)), 2), n = noise2(k.scatter + 3, x, z, 11), v = hash(k.scatter, x, z, 9) % 1000;
+    if (v < (n > 640 ? Math.max(45, 170 - near * 3) : n > 480 ? 16 : 5)) plant(x, z, noise2(k.scatter + 4, x, z, 17) > 512 ? B.ROSE : B.DANDELION);
+  }
+
+  // the trees: blossom in loose groves, never on a path, in the pond, or between you and the house as you arrive
+  const R = rng(k.scatter), stood = [];
+  for (let i = 0; i < 1400 && stood.length < k.trees; i++) {
+    const x = R.int(6, W - 7), z = R.int(6, L - 7), big = R.chance(1, 3), v = R.next() % 100;
+    const r = isqrt(dist2(x, z, C, C)), n = noise2(k.scatter + 6, x, z, 28);
+    if (r < 15 || (r > 62 && v < 62) || (n < 540 && v < 88)) continue;
+    if (toSegment(x, z, gate, start) < (big ? 22 : 19) || dist2(x, z, start.x, start.z) < 90) continue;
+    if (stood.some((t) => dist2(x, z, t.x, t.z) < (big || t.big ? 42 : 26))) continue;
+    let ok = true;
+    for (let dz = -3; dz <= 3 && ok; dz++) for (let dx = -3; dx <= 3; dx++) { const u = at(x + dx, z + dz); if (u === 3 || u === 4 || (dx * dx + dz * dz <= 5 && u !== 0)) { ok = false; break; } }
+    if (!ok) continue;
+    tree(w, x, top(x, z), z, big, hash(k.scatter, x, z)); stood.push({ x, z, big });
+  }
+  for (let i = 0; i < 40; i++) {                    // a few little mushrooms under the trees
+    const t = stood[R.next() % Math.max(1, stood.length)]; if (!t) break;
+    const x = t.x + R.int(-2, 2), z = t.z + R.int(-2, 2);
+    if ((x !== t.x || z !== t.z) && i % 3 === 0 && at(x, z) === 0 && w.get(x, top(x, z), z) !== B.LOG) { w.set(x, top(x, z), z, i % 2 ? H_.TOADSTOOL : H_.MUSHROOM); }
+  }
+  return { start, pond, spot, reach, top, shore: nearShore, pondEdge };
+}
+
+function tree(w, x, y, z, big, s) {
+  const tall = big ? 6 + (s % 2) : 5 + (s % 2);
+  const radii = big ? [2, 3, 3, 2, 1] : [2, 2, 1, 1], from = y + tall - (big ? 3 : 2);
+  for (let i = 0; i < tall; i++) w.set(x, y + i, z, B.LOG);
+  radii.forEach((r, i) => {
+    for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+      const cx = Math.abs(dx), cz = Math.abs(dz), v = hash(s, dx, i, dz) % 4;
+      if (cx === r && cz === r && (r === 1 ? i === radii.length - 1 || v === 0 : r === 3 || v !== 0)) continue;
+      if (r === 3 && cx + cz === 5 && v === 0) continue;
+      if (w.get(x + dx, from + i, z + dz) === B.AIR) w.set(x + dx, from + i, z + dz, B.LEAVES);
+    }
+  });
+}
+function bigTree(w, x, y, z, s, top) {              // a trunk two by two, and a wide round crown
+  for (const [dx, dz] of [[0, 0], [1, 0], [0, 1], [1, 1]]) for (let i = top(x + dx, z + dz) - y; i < 10; i++) w.set(x + dx, y + i, z + dz, B.LOG);
+  for (const [dx, dz] of [[-1, 0], [2, 1], [0, 2], [1, -1]]) w.set(x + dx, top(x + dx, z + dz), z + dz, B.LOG);    // roots
+  for (let j = -3; j <= 5; j++) for (let dz = -8; dz <= 9; dz++) for (let dx = -8; dx <= 9; dx++) {
+    const u = 2 * dx - 1, v = 2 * dz - 1, e = (u * u + v * v) * 25 + j * j * (j < 0 ? 400 : 196) , n = noise2(s + j * 7, x + dx, z + dz, 4);
+    if (e + n * 2 < 6100 && w.get(x + dx, y + 9 + j, z + dz) === B.AIR) w.set(x + dx, y + 9 + j, z + dz, B.LEAVES);
+  }
+}
+function lookout(w, spot, top) {                     // a small deck on its hill, with stairs towards the house and two lamps
+  const y = top(spot.x, spot.z) + 3, s = spot.z > C ? -1 : 1;
+  for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+    const x = spot.x + dx, z = spot.z + dz, corner = Math.abs(dx) === 2 && Math.abs(dz) === 2;
+    w.set(x, y - 1, z, B.PLANKS);
+    if (corner) { for (let i = top(x, z); i <= y; i++) w.set(x, i, z, B.LOG); w.set(x, y + 1, z, B.LAMP); }
+  }
+  for (let i = 0; i < 12; i++) {                    // stairs, half a block at a time, down to the hillside
+    const z = spot.z + s * (3 + i), half = 2 * y - 1 - i;        // the step's top, in half-blocks
+    let onGround = true;
+    for (let dx = -1; dx <= 1; dx++) {
+      const x = spot.x + dx, t = top(x, z), full = half >> 1;
+      if (2 * t >= half) continue;
+      onGround = false;
+      for (let q = t; q < full; q++) w.set(x, q, z, B.PLANKS);
+      w.set(x, full, z, half & 1 ? B.SLAB : B.AIR);
+    }
+    if (onGround) break;
+  }
+  return { x: spot.x, z: spot.z, y };
+}
+
+// ---- the house (DG44 to DG48): 7 wide, 6 deep and 3 high inside; laid out exactly as the approved mockups ----
+export function normaliseHouse(house) {
+  if (!house || house.kind !== 'room') return { kind: 'tea' };
+  const things = {};
+  for (const k of Object.keys(PLACES)) if (house.things && typeof house.things[k] === 'string') things[k] = house.things[k];
+  return { kind: 'room', things };
+}
+// Atmochi's place names, and where each is in the house (block x, height, z in the mockups' numbers). Others are left out.
+const PLACES = { 'floor-left': [5, 1, 5], 'floor-mid': [8, 1, 5], 'desk-1': [10, 2, 5], 'desk-2': [11, 2, 5] };
+// The items we have drawn; anything else on the floor is a plain box, and on the desk is left out (DG22).
+const ITEMS = { tv: [H_.TV, H_.ANT], comicStack: [H_.COMICS], controller: [H_.PAD] };
+
+function buildHouse(w, house) {
+  const X0 = 4, X1 = 12, Z0 = 4, Z1 = 11, tea = house.kind === 'tea';
+  const put = (x, y, z, b) => w.set(C - 8 + x, G - 1 + y, C - 8 + z, b);
+  for (let x = X0; x <= X1; x++) for (let z = Z0; z <= Z1; z++) {
+    const wall = x === X0 || x === X1 || z === Z0 || z === Z1, corner = (x === X0 || x === X1) && (z === Z0 || z === Z1);
+    const way = z === Z0 ? 'N' : z === Z1 ? 'S' : x === X0 ? 'W' : 'E';
+    put(x, 0, z, wall ? B.PLANKS : tea ? H_.BOARDS : H_.FLOOR);
+    for (let y = 1; y <= 3; y++) put(x, y, z, !wall ? B.AIR : corner ? B.LOG : (y === 1 ? H_.SKIRT : H_.WALL)[way]);
+    put(x, 4, z, wall ? B.PLANKS : H_.CEIL);
+  }
+  put(8, 1, Z1, B.AIR); put(8, 2, Z1, B.AIR); put(8, 0, Z1, tea ? H_.BOARDS : H_.FLOOR);
+  for (const x of [6, 10]) put(x, 2, Z1, B.GLASS);
+  for (const z of [7, 8]) { put(X0, 2, z, B.GLASS); put(X1, 2, z, B.GLASS); }
+  for (let k = 0; k < 4; k++) for (let x = X0 - 1; x <= X1 + 1; x++) {        // the roof, in steps
+    put(x, 4 + k, Z0 + k, B.BRICK); put(x, 4 + k, Z1 - k, B.BRICK);
+    if ((x === X0 || x === X1) && k) for (let z = Z0 + 1 + k; z <= Z1 - 1 - k; z++) put(x, 4 + k, z, B.PLANKS);
+  }
+  put(5, 1, 10, B.LAMP); put(11, 1, 10, B.LAMP);
+  if (tea) {
+    for (let x = 6; x <= 10; x++) for (let z = 5; z <= 7; z++) put(x, 1, z, H_.MAT);
+    put(6, 1, 6, H_.CUSH_A); put(10, 1, 6, H_.CUSH_B);
+    put(7, 1, 6, H_.TABLE_L); put(8, 1, 6, H_.TABLE_M); put(9, 1, 6, H_.TABLE_R);
+    put(7, 2, 6, H_.POT); put(8, 2, 6, H_.PLATE); put(9, 2, 6, H_.CUP);
+    put(5, 1, 5, H_.PLANTER); put(5, 2, 5, H_.POTTED); put(11, 1, 5, B.BOOKSHELF); put(11, 2, 5, B.LAMP);
+    return;
+  }
+  put(10, 1, 5, H_.DESK_L); put(11, 1, 5, H_.DESK_R);
+  for (const [place, [x, y, z]] of Object.entries(PLACES)) {
+    const item = house.things[place]; if (!item) continue;
+    const parts = Object.hasOwn(ITEMS, item) ? ITEMS[item] : place.startsWith('floor') ? [B.CRATE] : [];
+    parts.forEach((b, i) => put(x, y + i, z, b));
+  }
+}
+
+// ---- nothing fades: shaded grass becomes soft lawn, and flowers in the shade are taken out ----
+function settle(w) {
+  for (let z = 0; z < L; z++) for (let x = 0; x < W; x++) {
+    let dark = false;
+    for (let y = H - 1; y > 0; y--) {
+      const b = w.blocks[(y * L + z) * W + x];
+      if (b === B.AIR || (dark && b < B.WATER && b !== B.GRASS)) continue;
+      if (dark && b === B.GRASS) w.set(x, y, z, H_.LAWN);
+      if ((dark || (w.get(x, y - 1, z) !== B.GRASS)) && (b === B.ROSE || b === B.DANDELION)) w.set(x, y, z, B.AIR);
+      if (shades(b)) dark = true;
+    }
+  }
+}
+
+// ---- does the world pass? The view on arriving, and the walks (the pet hops one block up, and can drop three) ----
+const EYE = 26;                                     // eye height in 1/16 blocks (1.625, as in the game)
+export function clearView(world, from, targets) {   // targets in 1/16 blocks
+  const ex = from.x * 16 + 8, ey = from.y * 16 + EYE, ez = from.z * 16 + 8;
+  return targets.every(([tx, ty, tz]) => {
+    const n = 4 * Math.max(Math.abs(tx - ex), Math.abs(ty - ey), Math.abs(tz - ez)) >> 2;
+    for (let i = 1; i < n; i++) {
+      const b = world.get((ex + idiv((tx - ex) * i, n)) >> 4, (ey + idiv((ty - ey) * i, n)) >> 4, (ez + idiv((tz - ez) * i, n)) >> 4);
+      if (!passable(b)) return false;
+    }
+    return true;
+  });
+}
+// The doorway, the two front windows, and both ends of the roof, each just in front of the house.
+export const FRONT = [[C * 16 + 8, (G + 1) * 16, (DOOR.z + 1) * 16], [(C - 2) * 16 + 8, (G + 1) * 16 + 8, (DOOR.z + 1) * 16], [(C + 2) * 16 + 8, (G + 1) * 16 + 8, (DOOR.z + 1) * 16],
+  [(C - 5) * 16 + 8, (G + 5) * 16, (DOOR.z + 1) * 16], [(C + 5) * 16 + 8, (G + 5) * 16, (DOOR.z + 1) * 16]];
+export function walk(world, from) {                 // every place you can walk to, marked at the feet
+  const seen = new Uint8Array(W * H * L), key = (x, y, z) => (y * L + z) * W + x, stack = [[from.x, from.y, from.z]];
+  const free = (x, y, z) => passable(world.get(x, y, z)) && passable(world.get(x, y + 1, z));
+  const firm = (x, y, z) => { const b = world.get(x, y, z); return !passable(b) && b !== B.WATER; };
+  let size = 1; seen[key(from.x, from.y, from.z)] = 1;
+  while (stack.length) {
+    const [x, y, z] = stack.pop();
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const X = x + dx, Z = z + dz; if (X < 0 || X >= W || Z < 0 || Z >= L) continue;
+      for (let Y = y + 1; Y >= y - 3; Y--) {
+        if (!free(X, Y, Z)) { if (Y <= y) break; continue; }
+        if (Y > y && !passable(world.get(x, y + 2, z))) continue;       // no head room to hop
+        if (!firm(X, Y - 1, Z)) continue;
+        if (!seen[key(X, Y, Z)]) { seen[key(X, Y, Z)] = 1; size++; stack.push([X, Y, Z]); }
+        break;
+      }
+    }
+  }
+  return { size, has: (x, y, z) => seen[key(x, y, z)] === 1, near: (x, z, r) => { for (let q = 0; q < H; q++) for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) if (seen[key(x + a, q, z + b)]) return true; return false; } };
+}
+function yawTo(from, tx, tz) { return idiv((iatan2(tz - from.z, tx - from.x) + QTR) % TURN + 6, 12) & 255; }    // the game's 256ths: 0 north, 64 east
+
+function passes(w, m, spawn) {
+  if (!clearView(w, spawn, FRONT)) return false;
+  const go = walk(w, spawn);
+  if (!go.has(C, G, C)) return false;                                   // through the door, onto the floor
+  if (m.reach.y ? !go.has(m.reach.x, m.reach.y, m.reach.z) : !go.near(m.reach.x, m.reach.z, 1)) return false;
+  for (let d = 0; d < 6; d++) for (let a = 0; a < TURN; a += 192) {      // some of the pond's bank
+    const p = along(m.pond, a, 5 + d * 2);
+    if (go.has(p.x, G, p.z) && m.pondEdge(p.x, p.z) > -48) return true;
+  }
+  return false;
+}
+
+// ---- building the blocks ----
+export function build(recipe, house) {
+  const r = normalise(recipe), hs = normaliseHouse(house);
+  for (let tries = 0; ; tries++) {
+    const k = rollMeadow(r.seed, tries), w = makeWorld();
+    const m = meadow(w, k, { kind: 'tea' });        // the land is judged with the tea room, so a pet's room never changes it
+    settle(w);
+    const spawn = { x: m.start.x, y: 0, z: m.start.z, yaw: 0, pitch: 0 };
+    spawn.y = m.top(spawn.x, spawn.z);
+    while (w.get(spawn.x, spawn.y, spawn.z) !== B.AIR && w.get(spawn.x, spawn.y, spawn.z) === B.SLAB) spawn.y++;
+    spawn.yaw = yawTo(spawn, C, DOOR.z);
+    if (tries < 40 && !passes(w, m, spawn)) continue;
+    if (hs.kind !== 'tea') buildHouse(w, hs);
+    const own = new Uint8Array(256); for (let i = 0; i < w.blocks.length; i++) own[w.blocks[i]] = 1;
+    const defs = [LAMP_BLOCK, ...HOUSE_BLOCKS].filter((d) => own[d.id]);
+    return {
+      recipe: r, house: hs, blocks: w.blocks, defs, spawn, get: w.get,
+      settings: { ...k, tries, featureLabel: FEATURES[k.feature], start: m.start, pond: m.pond, spot: m.spot, reach: m.reach },
+    };
+  }
+}
+
+// ---- writing the ClassicWorld file (as make_soria_moria.py writes Soria Moria's) ----
+function nbtWriter() {
+  const parts = []; let len = 0;
+  const push = (u8) => { parts.push(u8); len += u8.length; };
+  const u8 = (...b) => push(Uint8Array.from(b));
+  const be16 = (v) => u8((v >> 8) & 255, v & 255);
+  const be32 = (v) => u8((v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255);
+  const str = (s) => { const b = utf8(s); be16(b.length); push(b); };
+  const name = (t, n) => { u8(t); str(n); };
+  return {
+    byte(n, v) { name(1, n); u8(v & 255); },
+    short(n, v) { name(2, n); be16(v & 0xffff); },
+    int(n, v) { name(3, n); be32(v); },
+    float(n, v) { name(5, n); be32(floatBits(v)); },
+    bytes(n, data) { name(7, n); be32(data.length); push(data); },
+    string(n, s) { name(8, n); str(s); },
+    open(n) { name(10, n); },
+    close() { u8(0); },
+    done() { const out = new Uint8Array(len); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out; },
+  };
+}
+function utf8(s) {
+  const out = [];
+  for (const ch of s) {
+    const c = ch.codePointAt(0);
+    if (c < 0x80) out.push(c);
+    else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+    else out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+  }
+  return Uint8Array.from(out);
+}
+// float32 bits for the few constants used (exact: 0.25 steps), without typed-array endianness questions
+function floatBits(v) {
+  const dv = new DataView(new ArrayBuffer(4)); dv.setFloat32(0, v, false); return dv.getUint32(0, false);
+}
+function colour(n, hex, nb) {
+  const h = hex.replace('#', '');
+  nb.open(n); nb.short('R', parseInt(h.slice(0, 2), 16)); nb.short('G', parseInt(h.slice(2, 4), 16)); nb.short('B', parseInt(h.slice(4, 6), 16)); nb.close();
+}
+
+export function toNBT(world) {
+  const { recipe, blocks, spawn } = world, env = skyOf(recipe.choices.colour);
+  const R = rng(hash(recipe.seed, 0x55554944, strHash(recipe.choices.land)));
+  const uuid = new Uint8Array(16); for (let i = 0; i < 16; i++) uuid[i] = R.next() & 255;
+  const nb = nbtWriter();
+  nb.open('ClassicWorld');
+  nb.byte('FormatVersion', 1);
+  nb.string('Name', title(recipe));
+  nb.bytes('UUID', uuid);
+  nb.short('X', W); nb.short('Y', H); nb.short('Z', L);
+  nb.open('Spawn'); nb.short('X', spawn.x); nb.short('Y', spawn.y + 1); nb.short('Z', spawn.z); nb.byte('H', spawn.yaw); nb.byte('P', spawn.pitch); nb.close();
+  nb.bytes('BlockArray', blocks);
+  nb.open('Metadata'); nb.open('CPE');
+  nb.open('EnvWeatherType'); nb.byte('WeatherType', 0); nb.close();
+  nb.open('EnvColors'); for (const key of ['Sky', 'Fog', 'Cloud', 'Sunlight', 'Ambient']) colour(key, env[key], nb); nb.close();
+  nb.open('EnvMapAspect');
+  nb.short('EdgeBlock', B.GRASS); nb.short('SideBlock', B.DIRT);
+  nb.int('EdgeHeight', G); nb.int('CloudsHeight', 96); nb.float('CloudsSpeed', 0.25); nb.byte('ExpFog', 0);
+  nb.close();
+  nb.open('BlockDefinitions');   // written as ClassiCube writes them
+  for (const d of world.defs) {
+    const sprite = d.draw === SPRITE;
+    nb.open('Block' + d.id.toString(16).toUpperCase().padStart(4, '0'));
+    nb.byte('ID', d.id); nb.short('ID2', d.id); nb.byte('CollideType', d.collide); nb.float('Speed', 1);
+    nb.bytes('Textures', Uint8Array.from([...d.faces, 0, 0, 0, 0, 0, 0]));
+    nb.byte('TransmitsLight', d.shades ? 0 : 1); nb.byte('WalkSound', d.sound); nb.byte('FullBright', d.light);
+    nb.byte('Shape', sprite ? 0 : d.box[4]); nb.byte('BlockDraw', sprite ? 0 : d.draw);
+    nb.bytes('Fog', Uint8Array.from([255, 0, 0, 0])); nb.bytes('Coords', Uint8Array.from(d.box));
+    nb.string('Name', d.name);
+    nb.close();
+  }
+  nb.close();
+  nb.close(); nb.close();
+  nb.close();
+  return nb.done();
+}
+
+// ---- gzip: a small deflate of our own (LZ77 with fixed Huffman codes), so the bytes are the same everywhere ----
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(data) { let c = 0xFFFFFFFF; for (let i = 0; i < data.length; i++) c = CRC[(c ^ data[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+
+const LEN_BASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+const LEN_EXTRA = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+const DIST_BASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+const DIST_EXTRA = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+const LEN_CODE = new Uint16Array(259); { let c = 0; for (let l = 3; l <= 258; l++) { while (c < 28 && LEN_BASE[c + 1] <= l) c++; LEN_CODE[l] = c; } }
+function distCode(d) { let lo = 0, hi = 29; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (DIST_BASE[m] <= d) lo = m; else hi = m - 1; } return lo; }
+
+function deflateFixed(data) {
+  const out = []; let bitBuf = 0, bitCnt = 0;
+  const bits = (v, n) => { bitBuf |= v << bitCnt; bitCnt += n; while (bitCnt >= 8) { out.push(bitBuf & 255); bitBuf >>>= 8; bitCnt -= 8; } };
+  const rev = (v, n) => { let r = 0; for (let i = 0; i < n; i++) { r = (r << 1) | (v & 1); v >>= 1; } return r; };
+  const lit = (sym) => {   // fixed Huffman codes, sent most significant bit first
+    if (sym < 144) bits(rev(0x30 + sym, 8), 8);
+    else if (sym < 256) bits(rev(0x190 + sym - 144, 9), 9);
+    else if (sym < 280) bits(rev(sym - 256, 7), 7);
+    else bits(rev(0xC0 + sym - 280, 8), 8);
+  };
+  bits(1, 1); bits(1, 2);   // one final block, fixed codes
+  const WIN = 32768, HBITS = 15, HSIZE = 1 << HBITS, MAXCHAIN = 24;
+  const head = new Int32Array(HSIZE).fill(-1), prev = new Int32Array(WIN);
+  const n = data.length;
+  const h3 = (i) => ((data[i] << 10) ^ (data[i + 1] << 5) ^ data[i + 2]) & (HSIZE - 1);
+  const insert = (i) => { if (i + 2 < n) { const h = h3(i); prev[i & (WIN - 1)] = head[h]; head[h] = i; } };
+  let i = 0;
+  while (i < n) {
+    let bestLen = 0, bestDist = 0;
+    if (i + 2 < n) {
+      let cand = head[h3(i)], chain = MAXCHAIN;
+      const maxLen = Math.min(258, n - i);
+      while (cand >= 0 && i - cand <= WIN && chain-- > 0) {
+        if (data[cand + bestLen] === data[i + bestLen]) {
+          let l = 0; while (l < maxLen && data[cand + l] === data[i + l]) l++;
+          if (l > bestLen) { bestLen = l; bestDist = i - cand; if (l === maxLen) break; }
+        }
+        const nx = prev[cand & (WIN - 1)];
+        if (nx >= cand) break;
+        cand = nx;
+      }
+    }
+    if (bestLen >= 3) {
+      const lc = LEN_CODE[bestLen]; lit(257 + lc); if (LEN_EXTRA[lc]) bits(bestLen - LEN_BASE[lc], LEN_EXTRA[lc]);
+      const dc = distCode(bestDist); bits(rev(dc, 5), 5); if (DIST_EXTRA[dc]) bits(bestDist - DIST_BASE[dc], DIST_EXTRA[dc]);
+      for (let j = 0; j < bestLen; j++) insert(i + j);
+      i += bestLen;
+    } else { lit(data[i]); insert(i); i++; }
+  }
+  lit(256);
+  if (bitCnt > 0) out.push(bitBuf & 255);
+  return Uint8Array.from(out);
+}
+
+export function gzip(data) {
+  const body = deflateFixed(data);
+  const crc = crc32(data), size = data.length >>> 0;
+  const out = new Uint8Array(10 + body.length + 8);
+  out.set([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255], 0);
+  out.set(body, 10);
+  const t = 10 + body.length;
+  out[t] = crc & 255; out[t + 1] = (crc >>> 8) & 255; out[t + 2] = (crc >>> 16) & 255; out[t + 3] = crc >>> 24;
+  out[t + 4] = size & 255; out[t + 5] = (size >>> 8) & 255; out[t + 6] = (size >>> 16) & 255; out[t + 7] = size >>> 24;
+  return out;
+}
+
+// ---- the whole roll: recipe (and house) in, .cw bytes out ----
+export function roll(recipe, house) {
+  const world = build(recipe, house);
+  return { recipe: world.recipe, house: world.house, title: title(world.recipe), cw: gzip(toNBT(world)), blocks: world.blocks, spawn: world.spawn, settings: world.settings };
+}
+
+// For the checks and the picture tools.
+export const _test = { G, C, DOOR, W, H, L, iatan2, cosT, sinT, TURN, COLOURS, PLACES, DEF };

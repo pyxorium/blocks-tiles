@@ -637,6 +637,7 @@ def build(blocks, round8=True):
     put(86, magma())
     if round8:
         put(SLOT_LIGHT, sprite('light')); put(SLOT_PANE, pane_face()); put(SLOT_PANE_EDGE, pane_edge())
+        for n, img in (P['extra']() if 'extra' in P else {}).items(): put(n, img)     # Dango Blocks' furniture
     return atlas
 
 def png_bytes(arr):

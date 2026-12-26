@@ -180,13 +180,16 @@ What the patch changes (every change is marked "Block sandbox tile" or "Thunderb
 
 ## The art and the world (CC0)
 
-- `python3 make_pack.py OUT_DIR [storybook|winter|mandala] [--no-round8] [--no-anims]` writes a pack's `default.zip` (the blocks drawn by
+- `python3 make_pack.py OUT_DIR [storybook|winter|mandala|dango-COLOUR] [--no-round8] [--no-anims]` writes a pack's `default.zip` (the blocks drawn by
   `make_terrain.py`; includes `touch.png`, the phone's walking pad). **Every colour and sprite of a pack is in
   `make_pack.py`'s `THEMES` table** (since round 8; Winter is Storybook with changes, `WINTER_CHANGES`), so a theme name
   changes the blocks too. `make_terrain.py` holds only the drawing (`python3 make_terrain.py OUT_DIR [theme]` writes just
   `terrain.png`). Round 8's own textures sit after ClassiCube's blocks: slot 96 the light block (Storybook a torch,
   Winter a lantern), 97 the portal pane's face, 98 its edge. `--no-round8` leaves those three out: Storybook then gives
   version 5's `default.zip` byte for byte (the zip keeps the published files' dates; other packs use one fixed date).
+- `make_dango.py` holds Dango Blocks' pack (`make_pack.py OUT dango-mint`, or `-dango` (no pet), `-lavender`, `-peach`, `-sky`, `-butter`,
+  `-rose`, `-ink`): one land for all, the special things in the colour, the furniture in slots 112 to 144, and the skewer lamp's
+  movement. The other packs come out byte for byte as before.
 - **Pack animations** (Dec 15; `claude/blocks-pack-animations-plan.md`): every pack also carries `animations.png` and
   `animations.txt`, ClassiCube's own texture-pack animation (the game copies frame after frame over a slot, 20 ticks a
   second, every block of that slot in step). Each theme's `anims` list in `THEMES` says which slots move, how many frames

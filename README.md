@@ -20,6 +20,7 @@ A second tile, **Mandala Blocks** (`at://did:plc:6vxjigxrqizmbo56gojxico3/ing.da
 | `scripts/`, `test/` | The lexicon publish script, the [ATmosphere Games](https://atmosphere.games/) listing script (`publish-define.mjs`: Thunderbird Blocks, or Mandala Blocks with `--tile mandala`; listed under the developer, https://atmosphere.games/pyxorium.com/thunderbird-blocks and `/mandala-blocks`), and their tests. |
 | `tiles/mandala/` | Mandala Blocks as built at stage 3 (not published yet): the page with its generator, the game built with `CC_TILE_ROLL`, the Mandala, Storybook and Winter packs, the music and sounds, `manifest.json`. |
 | `mandala/` | Mandala Blocks' world generator (the page ships it as `mandala-gen.js`): `mandala/README.md`. |
+| `dango/` | Dango Blocks' world generator (in progress, nothing published): small cosy worlds with a house in the middle: `dango/README.md`. |
 | `published.json` | What has been published: the lexicon's record and CID, and each listing under `define` by its record key. |
 
 ## ClassiCube
