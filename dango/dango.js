@@ -12,7 +12,7 @@
 //
 // The same input always gives the same bytes: in Node, Chrome, Safari and on phones. Whole-number maths only, as in
 // mandala/mandala.js, whose number helpers, file writer and gzip are copied here word for word (that file's version 1 is
-// frozen and stays untouched). VERSION 1 HERE IS NOT FROZEN YET: rounds 1 and 2 of stage 2 may still change it.
+// frozen and stays untouched). VERSION 1 HERE IS FROZEN TOO (Dec 26 2026, ccdacda): any change to a land, colour or number is a version 2.
 //
 // Rules the land keeps (dango/test/dango.test.mjs checks them):
 //   - no water block has air beside or below it (the game's physics would spread it);
@@ -41,12 +41,16 @@ const B = {
 };
 
 // ---- the world's own blocks, defined in its file (CPE BlockDefinitions) so they travel with it (DG53) ----
-// ids 100 to 138; no other tile uses them (Thunderbird Blocks 66 to 68, Mandala Blocks 80). The pictures are the Dango
-// pack's slots 112 to 148 (build/make_dango.py, SLOTS), empty in the other packs. THESE NUMBERS ARE SAVED IN EVERY WORLD:
+// ids 100 to 213; no other tile uses them (Thunderbird Blocks 66 to 68, Mandala Blocks 80). The pictures are the Dango
+// pack's slots 112 to 200 (build/make_dango.py, SLOTS), empty in the other packs. THESE NUMBERS ARE SAVED IN EVERY WORLD:
 // add to the end, never renumber. faces: [top, bottom, west, east, north, south]. nudge 6: the game draws each plant up to
 // three pixels off the middle of its block, so wild flowers don't stand in rows.
 const SLOT = {}; ['wall', 'skirt', 'floor', 'tvf', 'tvs', 'tvt', 'ant', 'dlf', 'dt', 'ds', 'drf', 'cs', 'ct', 'gt', 'gs', 'ceil',
-  'boards', 'mat', 'mside', 'cushA', 'cushB', 'tt', 'tl', 'tm', 'tr', 'te', 'pot', 'ps', 'pt', 'vs', 'vt', 'cs2', 'ct2', 'leafu', 'green', 'greenu', 'ladder'].forEach((k, i) => { SLOT[k] = 112 + i; });
+  'boards', 'mat', 'mside', 'cushA', 'cushB', 'tt', 'tl', 'tm', 'tr', 'te', 'pot', 'ps', 'pt', 'vs', 'vt', 'cs2', 'ct2', 'leafu', 'green', 'greenu', 'ladder',
+  'fire1', 'fire2', 'fire3', 'win', 'stain', 'rug1', 'rug2', 'rug3', 'rug4', 'rug5', 'rug6', 'bk1', 'bk2', 'bk3', 'shelf',
+  'lamp1', 'lamp2', 'lamp3', 'quill', 'rec1', 'rec2', 'type1', 'type2', 'type3', 'jar1', 'jar2', 'mug1', 'mug2', 'mug3',
+  'plant', 'sunny', 'guitar', 'pad1', 'pad2', 'walnut', 'chkMint', 'chkRose', 'chkDiner', 'plaidNavy', 'plaidRed', 'carpet', 'comb', 'weave',
+  'panel', 'strPeach', 'strButter', 'strLilac', 'knit', 'tileWhite', 'tileSky', 'stars', 'hearts'].forEach((k, i) => { SLOT[k] = 112 + i; });
 export const SLOTS = SLOT;
 const PLANK = 4;
 const OPAQUE = 0, CUTOUT = 1, LEAFY = 2, SPRITE = 5, SOLID = 2, NONE = 0, CLIMB = 7;
@@ -59,6 +63,11 @@ const D = (id, name, faces, o = {}) => ({
 // wood outside, `inside` in the room; the edges (seen at the door and windows) are wallpaper, as on the approved mockup
 const wallFaces = (inside, side) => { const f = Array(6).fill(SLOT.wall); f[side] = inside; f[side ^ 1] = PLANK; return f; };
 const front = (top, side, face) => [top, top, side, side, side, face];     // furniture faces south, into the room
+const FLOORS = [['walnut', 'Walnut boards'], ['chkMint', 'Mint checks'], ['chkRose', 'Lilac checks'], ['chkDiner', 'Diner checks'], ['plaidNavy', 'Navy plaid'],
+  ['plaidRed', 'Red plaid'], ['carpet', 'Rose carpet'], ['comb', 'Honeycomb tiles'], ['weave', 'Straw matting']];
+const PAPERS = [['panel', 'Panelling'], ['strPeach', 'Peach stripes'], ['strButter', 'Butter stripes'], ['strLilac', 'Lilac stripes'], ['knit', 'Red knit'],
+  ['tileWhite', 'White tiles'], ['tileSky', 'Sky tiles'], ['stars', 'Night stars'], ['hearts', 'Pink hearts']];
+const WAYS = ['N', 'S', 'W', 'E'];
 export const HOUSE_BLOCKS = [
   // walls: wood outside, wallpaper inside; -N is the wall you see looking north (the game's auto-rotate picks by facing)
   D(100, 'House wall-N', wallFaces(SLOT.wall, 5)), D(101, 'House wall-S', wallFaces(SLOT.wall, 4)),
@@ -96,7 +105,35 @@ export const HOUSE_BLOCKS = [
   D(134, 'Green leaves', [SLOT.green, SLOT.greenu, SLOT.green, SLOT.green, SLOT.green, SLOT.green], { draw: LEAFY, sound: GRASSY }),
   ...[['N', [0, 0, 0, 16, 16, 2]], ['S', [0, 0, 14, 16, 16, 16]], ['W', [0, 0, 0, 2, 16, 16]], ['E', [14, 0, 0, 16, 16, 16]]].map(([way, box], i) =>
     D(135 + i, 'Ladder-' + way, [SLOT.ladder], { box, draw: CUTOUT, collide: CLIMB })),
+  // stage 3 (DG83): more furniture. A rug is laid into the floor, so things can stand on it
+  D(139, 'Fireplace', [SLOT.fire3, SLOT.fire3, SLOT.fire2, SLOT.fire2, SLOT.fire2, SLOT.fire1], { box: [0, 0, 0, 16, 16, 12], light: 0x80 | 12, sound: STONY }),
+  D(140, 'Window', [SLOT.shelf, SLOT.shelf, SLOT.win, SLOT.win, SLOT.win, SLOT.win], { draw: CUTOUT }),
+  D(141, 'Coloured glass', [SLOT.stain], { light: 0x80 | 6, shades: false }),
+  ...['back left', 'back middle', 'back right', 'front left', 'front middle', 'front right'].map((n, i) =>
+    D(142 + i, `Rug, ${n}`, [SLOT.rug1 + i, PLANK, PLANK, PLANK, PLANK, PLANK], { sound: CLOTH })),
+  D(148, 'Bookcase, top', front(SLOT.bk3, SLOT.bk3, SLOT.bk1), { box: [0, 0, 0, 16, 16, 11] }),
+  D(149, 'Bookcase, bottom', front(SLOT.bk3, SLOT.bk3, SLOT.bk2), { box: [0, 0, 0, 16, 16, 11] }),
+  ...[[0, 13, 0, 16, 16, 9], [0, 13, 7, 16, 16, 16], [0, 13, 0, 9, 16, 16], [7, 13, 0, 16, 16, 16]].map((box, i) => D(150 + i, 'Wall shelf-' + WAYS[i], [SLOT.shelf], { box })),
+  D(154, 'Tall lamp, foot', [SLOT.lamp1], { draw: SPRITE, collide: NONE }), D(155, 'Tall lamp, shade', [SLOT.lamp2], { draw: SPRITE, collide: NONE, light: 0x80 | 13 }),
+  D(156, 'Table lamp', [SLOT.lamp3], { draw: SPRITE, collide: NONE, light: 0x80 | 11 }),
+  D(157, 'Quill and ink', [SLOT.quill], { draw: SPRITE, collide: NONE }),
+  D(158, 'Record player', front(SLOT.rec1, SLOT.rec2, SLOT.rec2), { box: [2, 0, 2, 14, 5, 14], draw: CUTOUT }),
+  D(159, 'Typewriter', front(SLOT.type2, SLOT.type3, SLOT.type1), { box: [2, 0, 3, 14, 8, 13], draw: CUTOUT }),
+  D(160, 'Cookie jar', front(SLOT.jar2, SLOT.jar1, SLOT.jar1), { box: [4, 0, 4, 12, 10, 12], draw: CUTOUT, sound: STONY }),
+  D(161, 'Mug', front(SLOT.mug2, SLOT.mug3, SLOT.mug1), { box: [5, 0, 5, 12, 6, 10], draw: CUTOUT, sound: STONY }),
+  D(162, 'Potted plant', [SLOT.plant], { draw: SPRITE, collide: NONE, sound: GRASSY }), D(163, 'Potted sunflower', [SLOT.sunny], { draw: SPRITE, collide: NONE, sound: GRASSY }),
+  D(164, 'Guitar', [SLOT.guitar], { box: [0, 0, 8, 16, 16, 9], draw: CUTOUT, collide: NONE }),
+  D(165, 'Floor cushion', [SLOT.pad1, SLOT.pad1, SLOT.pad2, SLOT.pad2, SLOT.pad2, SLOT.pad2], { box: [1, 0, 1, 15, 5, 15], sound: CLOTH }),
+  D(166, 'Small table', [SLOT.fire3, SLOT.fire3, SLOT.ds, SLOT.ds, SLOT.ds, SLOT.ds], { box: [1, 0, 1, 15, 16, 15], draw: CUTOUT }),
+  D(167, 'Long table, left', front(SLOT.dt, SLOT.ds, SLOT.ds), { box: [0, 0, 1, 16, 16, 15], draw: CUTOUT }),
+  D(168, 'Long table, right', front(SLOT.dt, SLOT.ds, SLOT.drf), { box: [0, 0, 1, 15, 16, 15], draw: CUTOUT }),
+  // floors and wall patterns (DG85): 169 to 177, then four ways of each paper from 178
+  ...FLOORS.map(([k, n], i) => D(169 + i, n, [SLOT[k]], { sound: k === 'walnut' ? WOOD : k.startsWith('plaid') || k === 'carpet' || k === 'weave' ? CLOTH : STONY })),
+  ...PAPERS.flatMap(([k, n], i) => WAYS.map((way, j) => {
+    const f = Array(6).fill(SLOT[k]); f[5 - j] = SLOT[k]; f[(5 - j) ^ 1] = PLANK; return D(178 + i * 4 + j, `${n}-${way}`, f); })),
 ];
+const FLOOR_ID = Object.fromEntries(FLOORS.map(([k], i) => [k, 169 + i]));
+const PAPER_ID = Object.fromEntries(PAPERS.map(([k], i) => [k, Object.fromEntries(WAYS.map((way, j) => [way, 178 + i * 4 + j]))]));
 const LAMP_BLOCK = D(66, 'Torch', [96], { draw: SPRITE, collide: NONE, light: 0x80 | 14 });   // as the game defines it itself
 const H_ = { WALL: { N: 100, S: 101, W: 102, E: 103 }, SKIRT: { N: 104, S: 105, W: 106, E: 107 }, FLOOR: 108, BOARDS: 109, CEIL: 110,
   TV: 111, ANT: 112, DESK_L: 113, DESK_R: 114, COMICS: 115, PAD: 116, MAT: 117, CUSH_A: 118, CUSH_B: 119, TABLE_L: 120, TABLE_M: 121,
@@ -973,6 +1010,11 @@ function rockArch(w, spot, top, scatter) {          // two rough legs in the wat
 // ---- the house (DG44 to DG48): 7 wide, 6 deep and 3 high inside; laid out exactly as the approved mockups ----
 export function normaliseHouse(house) {
   if (!house || house.kind !== 'room') return { kind: 'tea' };
+  if (Array.isArray(house.slots)) {                 // the room as its record has it: [{ place, item, variant }, …]
+    const word = (v) => (typeof v === 'string' ? v.slice(0, 64) : '');
+    return { kind: 'room', slots: house.slots.slice(0, 64).filter((s) => s && typeof s.place === 'string' && typeof s.item === 'string')
+      .map((s) => ({ place: word(s.place), item: word(s.item), variant: word(s.variant) })) };
+  }
   const things = {};
   for (const k of Object.keys(PLACES)) if (house.things && typeof house.things[k] === 'string') things[k] = house.things[k];
   return { kind: 'room', things };
@@ -982,17 +1024,121 @@ const PLACES = { 'floor-left': [5, 1, 5], 'floor-mid': [8, 1, 5], 'desk-1': [10,
 // The items we have drawn; anything else on the floor is a plain box, and on the desk is left out (DG22).
 const ITEMS = { tv: [H_.TV, H_.ANT], comicStack: [H_.COMICS], controller: [H_.PAD] };
 
+// ---- a room from its record (stage 3, DG83, DG85) ----
+// Things: the block, or blocks from the bottom up; `wide`: two blocks side by side. Whatever isn't here is left out.
+const THINGS = {
+  tv: { up: [H_.TV, H_.ANT] }, fireplace: { up: [139] }, bookcase: { up: [149, 148], tall: true }, bookshelf: { up: [149, 148], tall: true },
+  desk: { wide: [H_.DESK_L, H_.DESK_R] }, longLowTable: { wide: [167, 168] },
+  lowTable: { up: [166] }, sideTable: { up: [166] }, nightstand: { up: [166] },
+  floorLamp: { up: [154, 155], tall: true }, floorCushion: { up: [165] }, guitar: { up: [164] },
+  comicStack: { up: [H_.COMICS], small: true }, bookPile: { up: [H_.COMICS], small: true }, controller: { up: [H_.PAD], small: true }, teapot: { up: [H_.POT], small: true },
+  quill: { up: [157], small: true }, recordPlayer: { up: [158], small: true }, typewriter: { up: [159], small: true }, cookieJar: { up: [160], small: true },
+  coffeeMug: { up: [161], small: true }, cocoaMug: { up: [161], small: true }, sunflower: { up: [163], small: true },
+  ...Object.fromEntries(['plant', 'monstera', 'cactus', 'succulents'].map((k) => [k, { up: [162], small: true }])),
+  ...Object.fromEntries(['bedside', 'piano', 'sweetheart', 'notebook', 'circuit', 'picnic', 'mystery'].map((k) => [k + 'Lamp', { up: [156], small: true }])),
+};
+// The nearest of our papers and floors, by kind, then by the colour's name; '*' is any other colour.
+const PAPER_FOR = {
+  stripePaper: { peach: 'strPeach', rose: 'strPeach', pink: 'strPeach', blush: 'strPeach', red: 'strPeach', butter: 'strButter', honey: 'strButter', '*': 'strLilac' },
+  knitPaper: { '*': 'knit' }, hollyPaper: { '*': 'knit' }, tilePaper: { sky: 'tileSky', mint: 'tileSky', aqua: 'tileSky', '*': 'tileWhite' },
+  starPaper: { '*': 'stars' }, splatterPaper: { night: 'stars' }, heartPaper: { '*': 'hearts' },
+};
+const FLOOR_FOR = {
+  cabinFloor: { birch: 'boards', oak: 'boards', '*': 'walnut' }, stageFloor: { '*': 'walnut' }, flooring: { cherry: 'walnut', walnut: 'walnut' },
+  checkerFloor: { mint: 'chkMint', sky: 'chkMint', diner: 'chkDiner', '*': 'chkRose' },
+  plaidCarpet: { navy: 'plaidNavy', sky: 'plaidNavy', '*': 'plaidRed' }, tartanFloor: { '*': 'plaidRed' }, libraryCarpet: { '*': 'carpet' }, heartCarpet: { '*': 'carpet' },
+  honeycombFloor: { teal: 'chkMint', '*': 'comb' }, weaveFloor: { '*': 'weave' },
+};
+const nearest = (table, s) => { const t = s && Object.hasOwn(table, s.item) ? table[s.item] : {}; return Object.hasOwn(t, s && s.variant) ? t[s.variant] : t['*']; };
+const thingFor = (item) => (Object.hasOwn(THINGS, item) ? THINGS[item] : null);
+// Atmochi's named places on its 128-wide picture; the others say where they are (rear:64, wall:104,52). floor-back is the
+// desk's place, on the right.
+const NAMED = { 'floor-left': ['rear', 16], 'floor-mid': ['rear', 64], 'floor-right': ['back', 112], 'floor-back': ['rear', 112],
+  'wall-left': ['wall', 24], 'wall-mid': ['wall', 64], 'wall-right': ['wall', 104], rug: ['rug', 64, 84] };
+const ROW = { rear: 5, back: 7, front: 9 };
+function whereIs(place) {
+  if (Object.hasOwn(NAMED, place)) return NAMED[place];
+  const m = /^(rear|back|front|wall|rug):(\d{1,3})(?:,(\d{1,3}))?$/.exec(place); return m && [m[1], +m[2], +(m[3] || 80)];
+}
+const cellOf = (x) => 5 + Math.min(6, idiv(Math.max(0, x) * 7, 128));
+// Returns what the room is: paper, floor, and a list of [x, y, z, block] in the house's own numbers. The middle of the room
+// (x 8, from the door to the back row) always stays free, and so does the back wall's middle, for the framed picture (DG23).
+export function planRoom(slots) {
+  const at = new Map(), key = (x, y, z) => `${x},${y},${z}`, tops = new Map(), left = [];
+  const free = (x, y, z) => !at.has(key(x, y, z)), put = (x, y, z, b) => at.set(key(x, y, z), [x, y, z, b]);
+  const by = (n) => slots.find((s) => s.place === n);
+  const parent = (p) => { let m = /^on-(.+)-(\d+)$/.exec(p) || /^(.+)\/(\d+)$/.exec(p); if (m) return [m[1], +m[2]]; m = /^shelf-(left|mid|right)-(\d+)$/.exec(p); if (m) return ['wall-' + m[1], +m[2]]; m = /^desk-(\d+)$/.exec(p); return m && ['floor-back', +m[1]]; };
+  put(5, 1, 10, B.LAMP); put(11, 1, 10, B.LAMP);
+  const order = (list, x) => list.slice().sort((a, b) => Math.abs(a - x) - Math.abs(b - x) || a - b);
+  const isWindow = (s) => /Window$/.test(s.item), isShelf = (s) => s.item === 'wallShelf' || s.item === 'wallLedge';
+  const onWall = [], onFloor = [], rugs = [], things = [];
+  for (const s of slots) {
+    if (s.place === 'wallpaper' || s.place === 'flooring') continue;
+    if (parent(s.place)) { things.push(s); continue; }
+    const p = whereIs(s.place), rug = /[rR]ug$/.test(s.item);
+    if (!p) left.push(s); else if (p[0] === 'rug' || rug) (rug ? rugs : left).push([s, p]);
+    else if (p[0] === 'wall') (isWindow(s) || isShelf(s) ? onWall : left).push([s, p]); else (thingFor(s.item) ? onFloor : left).push([s, p]);
+  }
+  // windows go in the back wall, beside the picture; shelves on the side walls, two blocks long
+  for (const [s, p] of onWall.filter(([s]) => isWindow(s))) {
+    const x = order([5, 6, 10, 11], cellOf(p[1])).find((c) => free(c, 2, 4)); if (x === undefined) { left.push(s); continue; }
+    put(x, 2, 4, s.item === 'stainedGlassWindow' ? 141 : 140);
+  }
+  for (const [s, p] of onWall.filter(([s]) => isShelf(s))) {
+    const sides = p[1] <= 64 ? [5, 11] : [11, 5], spot = [[sides[0], 9], [sides[0], 5], [sides[1], 9], [sides[1], 5]].find(([x, z]) => free(x, 2, z));
+    const used = things.some((q) => parent(q.place)[0] === s.place && thingFor(q.item) && thingFor(q.item).small);
+    if (!spot || !used) { left.push(s); continue; }     // a shelf with nothing we have drawn would only look bare
+    const [x, z] = spot; for (const d of [0, 1]) put(x, 2, z + d, x === 5 ? 152 : 153);
+    tops.set(s.place, [[x, 3, z + 1], [x, 3, z]]);
+  }
+  // the floor: as near as can be to where the room has it, in the same row, then in another
+  const stand = (s, [row, px]) => {
+    const t = thingFor(s.item), n = t.wide ? 2 : 1, up = t.up || [t.wide[0]], x0 = cellOf(px) - (n - 1);
+    const rows = [ROW[row], ...[5, 9, 7, 6].filter((z) => z !== ROW[row])];
+    for (const z of rows) for (const x of order([5, 6, 7, 8, 9, 10, 11], x0)) {
+      let ok = true;
+      for (let i = 0; i < n; i++) {
+        const X = x + i; if (X > 11 || (X === 8 && z > 5) || (z > 5 && z < 9 && t.tall)) ok = false;
+        for (let y = 0; y < up.length; y++) if (!free(X, 1 + y, z)) ok = false;
+        if (up.length > 1 && z === 5 && ((X > 6 && X < 10) || !free(X, 2, 4))) ok = false;     // not before the picture or a window
+      }
+      if (!ok) continue;
+      if (t.wide) t.wide.forEach((b, i) => put(x + i, 1, z, b)); else up.forEach((b, y) => put(x, 1 + y, z, b));
+      if (!t.small && s.item !== 'tv' && s.item !== 'floorLamp' && s.item !== 'floorCushion' && s.item !== 'guitar') tops.set(s.place, Array.from({ length: n }, (_, i) => [x + i, 1 + up.length, z]));
+      return;
+    }
+    left.push(s);
+  };
+  const size = ([s]) => { const t = thingFor(s.item); return t.wide ? 0 : t.tall ? 1 : t.small ? 3 : 2; };
+  onFloor.map((e, i) => [e, i]).sort((a, b) => size(a[0]) - size(b[0]) || a[1] - b[1]).forEach(([[s, p]]) => stand(s, p));
+  // the small things on tables and shelves, in the room's order
+  things.map((s) => [s, parent(s.place)]).sort((a, b) => a[1][1] - b[1][1]).forEach(([s, [on]]) => {
+    const t = thingFor(s.item), spot = t && t.small && (tops.get(on) || []).find(([x, y, z]) => y <= 3 && free(x, y, z));
+    if (spot) put(...spot, t.up[0]); else left.push(s);
+  });
+  // rugs, three blocks by two, in the floor
+  for (const [s, p] of rugs) {
+    const x = Math.max(5, Math.min(9, cellOf(p[1]) - 1)), want = Math.max(6, Math.min(9, 6 + idiv(Math.max(0, p[2] - 64) * 4, 40)));
+    const z = order([6, 7, 8, 9], want).find((q) => [0, 1, 2, 3, 4, 5].every((i) => free(x + i % 3, 0, q + (i > 2 ? 1 : 0))));
+    if (z === undefined) { left.push(s); continue; }
+    for (let i = 0; i < 6; i++) put(x + i % 3, 0, z + (i > 2 ? 1 : 0), 142 + i);
+  }
+  return { paper: nearest(PAPER_FOR, by('wallpaper')), floor: nearest(FLOOR_FOR, by('flooring')), blocks: [...at.values()], left: left.map((s) => (Array.isArray(s) ? s[0] : s).item) };
+}
+
 function buildHouse(w, house) {
-  const X0 = 4, X1 = 12, Z0 = 4, Z1 = 11, tea = house.kind === 'tea';
+  const X0 = 4, X1 = 12, Z0 = 4, Z1 = 11, tea = house.kind === 'tea', room = house.slots && planRoom(house.slots);
+  const FLOOR = tea ? H_.BOARDS : room && room.floor ? (room.floor === 'boards' ? H_.BOARDS : FLOOR_ID[room.floor]) : H_.FLOOR;
+  const [LOW, HIGH] = room && room.paper ? [PAPER_ID.panel, PAPER_ID[room.paper]] : [H_.SKIRT, H_.WALL];
   const put = (x, y, z, b) => w.set(C - 8 + x, G - 1 + y, C - 8 + z, b);
   for (let x = X0; x <= X1; x++) for (let z = Z0; z <= Z1; z++) {
     const wall = x === X0 || x === X1 || z === Z0 || z === Z1, corner = (x === X0 || x === X1) && (z === Z0 || z === Z1);
     const way = z === Z0 ? 'N' : z === Z1 ? 'S' : x === X0 ? 'W' : 'E';
-    put(x, 0, z, wall ? B.PLANKS : tea ? H_.BOARDS : H_.FLOOR);
-    for (let y = 1; y <= 3; y++) put(x, y, z, !wall ? B.AIR : corner ? B.LOG : (y === 1 ? H_.SKIRT : H_.WALL)[way]);
+    put(x, 0, z, wall ? B.PLANKS : FLOOR);
+    for (let y = 1; y <= 3; y++) put(x, y, z, !wall ? B.AIR : corner ? B.LOG : (y === 1 ? LOW : HIGH)[way]);
     put(x, 4, z, wall ? B.PLANKS : H_.CEIL);
   }
-  put(8, 1, Z1, B.AIR); put(8, 2, Z1, B.AIR); put(8, 0, Z1, tea ? H_.BOARDS : H_.FLOOR);
+  put(8, 1, Z1, B.AIR); put(8, 2, Z1, B.AIR); put(8, 0, Z1, FLOOR);
   for (const x of [6, 10]) put(x, 2, Z1, B.GLASS);
   for (const z of [7, 8]) { put(X0, 2, z, B.GLASS); put(X1, 2, z, B.GLASS); }
   for (let k = 0; k < 4; k++) for (let x = X0 - 1; x <= X1 + 1; x++) {        // the roof, in steps
@@ -1008,6 +1154,7 @@ function buildHouse(w, house) {
     put(5, 1, 5, H_.PLANTER); put(5, 2, 5, H_.POTTED); put(11, 1, 5, B.BOOKSHELF); put(11, 2, 5, B.LAMP);
     return;
   }
+  if (room) { for (const b of room.blocks) put(...b); return; }
   put(10, 1, 5, H_.DESK_L); put(11, 1, 5, H_.DESK_R);
   for (const [place, [x, y, z]] of Object.entries(PLACES)) {
     const item = house.things[place]; if (!item) continue;

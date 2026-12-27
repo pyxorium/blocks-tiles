@@ -5,7 +5,7 @@ One set of blocks for everyone; blocks(accent) recolours the special things (DG3
 bricks, and the house's wallpaper and cushions. Accents: Atmochi's seven colours in our own shades, and 'dango' (no
 pet: pink, white and green).
 
-The furniture (slots 112 to 148, empty in every other pack): each piece is one box in one block cell with a 16 x 16
+The furniture (slots 112 to 200, empty in every other pack): each piece is one box in one block cell with a 16 x 16
 picture on each face, as a ClassiCube block definition allows. A face shows the part of its picture the box covers.
 The blocks themselves (ids, boxes, which slot on which face) are in dango/dango.js, HOUSE_BLOCKS.
 """
@@ -105,7 +105,12 @@ def blocks(accent, storybook, merge):
 SLOTS = {k: 112 + i for i, k in enumerate(
     ['wall', 'skirt', 'floor', 'tvf', 'tvs', 'tvt', 'ant', 'dlf', 'dt', 'ds', 'drf', 'cs', 'ct', 'gt', 'gs', 'ceil',   # 112-127
      'boards', 'mat', 'mside', 'cushA', 'cushB', 'tt', 'tl', 'tm', 'tr', 'te', 'pot', 'ps', 'pt', 'vs', 'vt', 'cs2', 'ct2',   # 128-144
-     'leafu', 'green', 'greenu', 'ladder'])}  # 145-148
+     'leafu', 'green', 'greenu', 'ladder',   # 145-148
+     'fire1', 'fire2', 'fire3', 'win', 'stain', 'rug1', 'rug2', 'rug3', 'rug4', 'rug5', 'rug6', 'bk1', 'bk2', 'bk3', 'shelf',   # 149-163
+     'lamp1', 'lamp2', 'lamp3', 'quill', 'rec1', 'rec2', 'type1', 'type2', 'type3', 'jar1', 'jar2', 'mug1', 'mug2', 'mug3',   # 164-177
+     'plant', 'sunny', 'guitar', 'pad1', 'pad2',   # 178-182
+     'walnut', 'chkMint', 'chkRose', 'chkDiner', 'plaidNavy', 'plaidRed', 'carpet', 'comb', 'weave',   # floors, 183-191
+     'panel', 'strPeach', 'strButter', 'strLilac', 'knit', 'tileWhite', 'tileSky', 'stars', 'hearts'])}  # walls, 192-200
 PAL = {'o': '#7e6cab', 'b': '#e1d9f6', 'B': '#cfc4ec', 'k': '#574b70', 'g': '#7ea6c9', 'G': '#a9cfe6', 'h': '#9fcf9a',
        'H': '#c5e6b6', 'w': '#fdfaf4', 'p': '#f6a9bf', 'y': '#f8dc8e', 'm': '#a5dcc4', 'c': '#fbd2b4', 't': '#d9a878',
        'T': '#e9c093', 'd': '#c08d60', 'e': '#efcda4', 'n': '#a37650', 'a': '#a596c9', 'r': '#ee7f8c', 'u': '#7fb6ea',
@@ -226,9 +231,193 @@ def wood_pictures(accent):
             'ladder': mt.sprite_from([gap, rung, shade, gap] * 4, P)}
 
 
+WOOD = ['#e3b98c', '#e9c093', '#eec79b', '#f2d0a8']                 # the desk's wood, softly mottled
+
+
+def room_pictures(accent):
+    """Stage 3 (DG83, DG85): more furniture, and a small set of floors and wall patterns, after Atmochi's rooms but all our
+    own drawing. The furniture's cloth and paint follow the pet's colour; floors and patterned walls keep their own."""
+    c = ACCENTS[accent]; deep, mid = times(c, .68), times(c, .85); pale = lambda t: mix(c, '#ffffff', t)
+    ink, cream, white = '#6b5a8e', '#fdf6ea', '#fffdf8'
+    def blank(w=16, h=16): return np.zeros((h, w, 4))
+    def box(im, x0, y0, x1, y1, col): im[y0:y1 + 1, x0:x1 + 1] = mt.hexc(col)
+    def dots(im, col, *xy):
+        for x, y in xy: im[y, x] = mt.hexc(col)
+    def disc(im, cx, cy, r, col):
+        for y in range(im.shape[0]):
+            for x in range(im.shape[1]):
+                if np.hypot(x - cx, y - cy) <= r: im[y, x] = mt.hexc(col)
+    def rows(art, pal):
+        assert len(art) == 16 and all(len(r) == 16 for r in art), [len(r) for r in art]
+        return mt.sprite_from(art, pal)
+    out = {}
+    # the fireplace: cream stones, a wooden mantel, a small fire
+    st = soft(['#e6d9d0', '#ebe0d8', '#f0e6de'], 80)
+    for y in range(4, 16, 4):
+        st[y] = mt.hexc('#cdbbb4')
+        for x in range((y // 4 % 2) * 4 + 1, 16, 8): st[y:y + 4, x] = mt.hexc('#cdbbb4')
+    box(st, 0, 0, 15, 2, '#d9a878'); box(st, 0, 0, 15, 0, '#efcda4'); box(st, 0, 3, 15, 3, '#b3917c')
+    fr = st.copy(); box(fr, 3, 6, 12, 15, '#a08a8c'); box(fr, 4, 6, 11, 6, '#a08a8c'); box(fr, 4, 7, 11, 15, '#4f3d52')
+    box(fr, 4, 14, 11, 15, '#8a5f4a'); dots(fr, '#b98a68', (5, 14), (8, 14), (10, 15), (6, 15))
+    for x, top in zip(range(4, 12), (13, 11, 12, 9, 8, 11, 10, 13)):
+        box(fr, x, top, x, 13, '#f28a5c')
+        if top < 12: box(fr, x, top + 2, x, 13, '#fbc070')
+        if top < 10: box(fr, x, top + 3, x, 13, '#fff0b8')
+    wd = soft(WOOD, 81); wd[5::5, :, :3] *= .94
+    out.update(fire1=fr, fire2=st, fire3=wd)
+    # windows: a white frame with little curtains, the garden behind it; and coloured glass
+    w = blank()
+    for a in ((0, 0, 15, 1), (0, 14, 15, 15), (0, 0, 1, 15), (14, 0, 15, 15), (7, 2, 8, 13), (2, 7, 13, 8)): box(w, *a, white)
+    for a in ((2, 13, 13, 13), (2, 2, 2, 13)): box(w, *a, '#dcd2e6')
+    for i, n in enumerate((5, 4, 3, 2, 2, 1)): box(w, 1, 1 + i, 1 + n, 1 + i, c if i % 2 else pale(.25)); box(w, 14 - n, 1 + i, 14, 1 + i, c if i % 2 else pale(.25))
+    box(w, 0, 0, 15, 0, deep); out['win'] = w
+    g = blank(); jewels = ['#f3a0b4', '#f8d98a', '#9fd8c4', '#a4c4f2', '#c9b0f0', '#f7b993']
+    for y in range(16):
+        for x in range(16):
+            u, v = (x + y) // 5, (x - y + 20) // 5
+            g[y, x] = mt.hexc(ink if (x + y) % 5 == 0 or (x - y + 20) % 5 == 0 else jewels[(u * 2 + v) % 6])
+    disc(g, 7.5, 7.5, 4.2, ink); disc(g, 7.5, 7.5, 3.3, '#fff0b0'); disc(g, 7.5, 7.5, 1.6, '#f3a0b4')
+    for a in ((0, 0, 15, 0), (0, 15, 15, 15), (0, 0, 0, 15), (15, 0, 15, 15)): box(g, *a, '#8d7bb5')
+    out['stain'] = g
+    # the rug, three blocks by two, laid into the floor
+    r = blank(48, 32); r[:] = mt.hexc(pale(.45)); box(r, 0, 0, 1, 31, white); box(r, 46, 0, 47, 31, white)
+    r[::2, 0] = r[::2, 47] = mt.hexc(pale(.7))
+    box(r, 2, 0, 45, 31, mid); box(r, 4, 2, 43, 29, white); box(r, 5, 3, 42, 28, pale(.45))
+    for x in range(9, 40, 6):
+        for y in (6, 25): dots(r, white, (x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1))
+    for y in range(32):
+        for x in range(48):
+            d = abs(x - 23.5) / 15 + abs(y - 15.5) / 8.5
+            if d < 1: r[y, x] = mt.hexc(mid if d > .82 else white if d > .66 else c)
+    for dx in (-3, 0, 3): disc(r, 23.5 + dx * 1.5, 15.5, 1.8, white)
+    for i in range(6): out['rug%d' % (i + 1)] = r[(i // 3) * 16:(i // 3) * 16 + 16, (i % 3) * 16:(i % 3) * 16 + 16].copy()
+    # the bookcase, two blocks tall
+    b = blank(16, 32); b[:] = mt.hexc('#e9c093'); box(b, 0, 0, 15, 0, '#efcda4'); box(b, 0, 31, 15, 31, '#c08d60')
+    books = ['#f3a0b4', c, '#f8dc8e', '#a5dcc4', '#a9c8f0', '#fbd2b4', '#cdb6f4', white]; q = mt.rng(82)
+    for k, y in enumerate((2, 9, 17, 24)):
+        box(b, 2, y, 13, y + 5, '#b98660'); x = 2
+        while x < 13:
+            if (k == 1 and x == 8): disc(b, 11, y + 3.4, 2.1, mid); dots(b, white, (10, y + 3)); break
+            if (k == 2 and x == 2): box(b, 3, y + 3, 5, y + 5, '#e39a7c'); box(b, 2, y + 1, 6, y + 2, '#8fcc96'); x = 8; continue
+            wide = 1 + int(q.integers(0, 2)); wide = min(wide, 13 - x + 1); h = int(q.integers(0, 2)); col = books[int(q.integers(0, 8))]
+            if k == 1 and x < 8: wide = min(wide, 8 - x)
+            box(b, x, y + 1 - h, x + wide - 1, y + 5, col)
+            if wide > 1: box(b, x + wide - 1, y + 1 - h, x + wide - 1, y + 5, times(col, .88))
+            x += wide
+        box(b, 1, y + 6, 14, y + 6, '#d9a878')
+    side = soft(WOOD, 83); side[:, 0] = side[:, 15] = mt.hexc('#d9a878')
+    out.update(bk1=b[:16].copy(), bk2=b[16:].copy(), bk3=side)
+    sh = soft(WOOD, 84); sh[2] = mt.hexc('#c99b6c'); sh[0] = mt.hexc('#f3d8b4'); out['shelf'] = sh
+    # lamps: a tall one in two halves, and a small one for a table
+    glow = {'D': deep, 'c': mid, 'C': c, 'L': pale(.45), 'Y': '#fff3c4', 'n': '#a37650', 'd': '#c99b6c', 'o': '#e9c093'}
+    out['lamp1'] = rows(['.......dn.......'] * 13 + ['......oodn......', '....ooooddnn....', '....dddddnnn....'], glow)
+    out['lamp2'] = rows([E, E, '.....DDDDDD.....', '....cCLLLCCc....', '....CLYYYLCc....', '...cCLYYYLCCc...', '...CLYYYYYLCc...',
+                         '..cCLYYYYYLCCc..', '..CLYYYYYYYLCc..', '..DDDDDDDDDDDD..', '...Y.Y.Y.Y.Y....', '.......dn.......', '.......dn.......',
+                         '.......dn.......', '.......dn.......', '.......dn.......'], glow)
+    out['lamp3'] = rows([E] * 5 + ['.....DDDDDD.....', '....cCLYYLCc....', '....CLYYYYLc....', '...cCLYYYYLCc...', '...DDDDDDDDDD...',
+                         '.......dn.......', '......oodn......', '.....ooooddn....', '.....oooooddn...', '.....oooddnn....', '......ddnnn.....'], glow)
+    # small things
+    out['quill'] = rows([E] * 3 + ['...........ww...', '..........wWw...', '.........wWWw...', '........wWWa....', '........wWa.....', '.......wWa......',
+                         '.......wa.......', '......ow........', '.....ooooo......', '....okkkkko.....', '....okpkkko.....', '....okkkkko.....', '.....ooooo......'],
+                        {'w': pale(.35), 'W': white, 'a': c, 'o': '#4f436e', 'k': '#7566a3', 'p': '#b9aede'})
+    t = blank(); box(t, 2, 2, 13, 13, mid); box(t, 3, 3, 12, 12, pale(.3)); disc(t, 7, 8, 4.2, '#4f436e'); disc(t, 7, 8, 2.9, '#6b5d8f'); disc(t, 7, 8, 1.3, '#f8dc8e')
+    box(t, 12, 4, 12, 8, white); dots(t, white, (11, 9), (10, 10)); out['rec1'] = t
+    t = blank(); box(t, 2, 11, 13, 15, mid); box(t, 3, 12, 12, 14, pale(.3)); dots(t, white, (4, 13), (6, 13)); box(t, 9, 13, 11, 13, deep); out['rec2'] = t
+    t = blank(); box(t, 2, 8, 13, 15, mid); box(t, 3, 8, 12, 9, '#574b70'); box(t, 5, 8, 10, 9, white); box(t, 3, 10, 12, 14, pale(.3))
+    for y in (11, 13): dots(t, white, *[(x, y) for x in range(4 + (y == 13), 12, 2)]); dots(t, ink, *[(x, y + 1) for x in range(4 + (y == 13), 12, 2)])
+    out['type1'] = t
+    t = blank(); box(t, 2, 3, 13, 12, mid); box(t, 3, 4, 12, 11, pale(.3)); box(t, 2, 4, 13, 5, '#574b70'); box(t, 5, 3, 10, 6, white); dots(t, '#b7a9d6', (6, 4), (8, 4), (9, 5), (7, 5))
+    for y in (8, 10): dots(t, white, *[(x, y) for x in range(4, 12, 2)])
+    out['type2'] = t
+    t = blank(); box(t, 2, 8, 13, 15, mid); box(t, 4, 10, 11, 14, pale(.3)); box(t, 4, 8, 5, 9, '#574b70'); out['type3'] = t
+    t = blank(); box(t, 4, 6, 11, 7, mid); box(t, 4, 6, 11, 6, c); box(t, 4, 8, 11, 15, '#cfeaf5'); box(t, 4, 8, 11, 8, '#a9d3e4')      # a glass jar with a lid
+    for x, y in ((4, 13), (7, 13), (10, 13), (5, 11), (9, 11)): box(t, x, y, min(x + 2, 11), y + 1, '#dba56c'); dots(t, '#8a5a3c', (x + (y == 13), y))
+    box(t, 4, 15, 11, 15, '#8fbdd0'); box(t, 5, 9, 5, 10, white); out['jar1'] = t
+    t = blank(); box(t, 4, 4, 11, 11, mid); box(t, 5, 5, 10, 10, c); box(t, 7, 7, 8, 8, white); out['jar2'] = t
+    t = blank(); box(t, 5, 10, 9, 15, c); box(t, 5, 10, 9, 10, white); box(t, 5, 15, 9, 15, mid); box(t, 6, 12, 7, 13, white); dots(t, mid, (10, 11), (11, 12), (11, 13), (10, 14)); out['mug1'] = t
+    t = blank(); box(t, 5, 5, 9, 9, white); box(t, 6, 6, 8, 8, '#a9745a'); dots(t, '#d9ac8c', (7, 6)); box(t, 10, 7, 11, 7, mid); out['mug2'] = t
+    t = blank(); box(t, 5, 10, 9, 15, c); box(t, 5, 10, 9, 10, white); box(t, 5, 15, 9, 15, mid); out['mug3'] = t
+    pots = {'g': '#6fae78', 'G': '#8fcc96', 'H': '#b3e0b0', 'p': mid, 'P': c, 'q': deep, 'n': '#8a6a55', 'y': '#f6c94f', 'Y': '#fbe08a', 'b': '#a5714e', 't': '#d98f72', 'T': '#eba98b', 'u': '#bd745b'}
+    out['plant'] = rows(['.....GG...GG....', '..GG.GHG.GHHG...', '.GHHG.HGGHGHG...', '.GHGHG.gGHHG....', '..GHHGg.gGG..GG.', '...GGg.g.g.GGHG.',
+                         '.GG...gg.gGHHGG.', 'GHHGG..ggGHGHG..', 'GHGHGg.gg.GGG...', '.GHHGggggg......', '..GG...gg.......', '....qqqqqqqq....',
+                         '....pPPPPPPp....', '.....pPPPPp.....', '.....pPPPPp.....', '......qqqq......'], pots)
+    out['sunny'] = rows(['.....yy.yy......', '....yYYyYYy.....', '...yYYbbYYYy....', '...yYbbbbYy.....', '..yYYbbbbYYy....', '...yYYbbYYy.....',
+                         '....yYYyYYy.....', '.....yygyy......', '.......g..GG....', '..GG...g.GHG....', '..GHG..gGHG.....', '...GHGggGG......',
+                         '....uuuuuuuu....', '....tTTTTTTt....', '.....tTTTTt.....', '.....uuuuuu.....'], pots)
+    out['guitar'] = rows(['......nnnn......', '......bBBb......', '......bBBb......', '.......BB.......', '.......BB.......', '.......BB.......',
+                          '.......BB.......', '.....ooBBoo.....', '....oyYBBYyo....', '....oyYBBYyo....', '.....oYkkYo.....', '....oyYkkYyo....',
+                          '...oyYYBBYYyo...', '...oyYYnnYYyo...', '....oyYYYYyo....', '..n..oooooo..n..'],
+                         {'n': '#8a6a55', 'b': '#a37650', 'B': '#c99b6c', 'o': '#d8a95a', 'y': '#f3cd74', 'Y': '#fbe3a0', 'k': '#6b4f4a'})
+    t = blank(); t[:] = mt.hexc(c); box(t, 1, 1, 14, 14, pale(.25)); box(t, 3, 3, 12, 12, c); disc(t, 7.5, 7.5, 1.2, white)
+    for i in range(3, 6): dots(t, mid, (i, i), (15 - i, i), (i, 15 - i), (15 - i, 15 - i))
+    out['pad1'] = t
+    t = blank(); box(t, 0, 11, 15, 15, c); box(t, 0, 13, 15, 13, mid); box(t, 0, 15, 15, 15, deep); out['pad2'] = t
+    # floors
+    f = soft(['#a97c62', '#b0846a', '#b88c71', '#bf9479'], 85); f[3::4, :, :3] *= .88
+    for y, x in ((0, 4), (4, 12), (8, 7), (12, 2)): f[y:y + 3, x, :3] *= .9
+    out['walnut'] = f
+    def check(a, b2, seed):
+        im = soft([a, mix(a, '#ffffff', .12)], seed); other = soft([b2, mix(b2, '#ffffff', .12)], seed + 1)
+        for y in range(16):
+            for x in range(16):
+                if (x // 8 + y // 8) % 2: im[y, x] = other[y, x]
+        im[7::8, :, :3] *= .97; im[:, 7::8, :3] *= .97; return im
+    out['chkMint'] = check('#b9e4d2', '#fbf7ee', 86); out['chkRose'] = check('#e0c8ec', '#fbf5f4', 88); out['chkDiner'] = check('#80779a', '#f6f2f4', 90)
+    def plaid(a, b2, line):
+        im = blank(); im[:] = mt.hexc(a)
+        for y in range(16):
+            for x in range(16):
+                n = (2 <= x <= 7) + (2 <= y <= 7); im[y, x] = mt.hexc([a, mix(a, b2, .45), b2][n])
+                if x == 12 or y == 12: im[y, x] = mt.hexc(mix(im_hex(im[y, x]), line, .6))
+        return im
+    def im_hex(v): return hx(v[:3])
+    out['plaidNavy'] = plaid('#8c9ccb', '#6675ad', '#f8dc8e'); out['plaidRed'] = plaid('#e3959c', '#c76e7b', '#fbf3e6')
+    f = soft(['#dc97a6', '#e19eac', '#e6a6b3'], 92)
+    for x, y in ((3, 3), (11, 11)): dots(f, '#f9d9d4', (x, y - 1), (x - 1, y), (x + 1, y), (x, y + 1)); dots(f, '#f8dc8e', (x, y))
+    out['carpet'] = f
+    f = soft(['#f3cf85', '#f6d694', '#f9dea5'], 93)
+    for y in range(16):
+        for x in range(16):
+            k = (y // 4) % 2; u = (x + 4 * k) % 8; v = y % 4
+            if u == 0 and v > 0 or v == 0 and u in (1, 2, 6, 7): f[y, x] = mt.hexc('#dcae62')
+    out['comb'] = f
+    f = soft(['#ead6a6', '#efddb1', '#f3e4bd'], 94)
+    for y in range(16):
+        for x in range(16):
+            if (x // 4 + y // 4) % 2: f[y, x, :3] *= .94 if y % 2 else 1.0
+            else: f[y, x, :3] *= .94 if x % 2 else 1.0
+    out['weave'] = f
+    # walls: one cream panelling for the lowest block, and the patterns above it
+    f = soft(['#fbe3bd', '#fde8c6', '#ffedd0'], 95); f[:, 3::8, :3] *= .93; f[:2] = mt.hexc('#fff3dc'); f[2] = mt.hexc('#ddbf95'); f[13] = mt.hexc('#e6caa2'); f[14:] = mt.hexc('#fff3dc')
+    out['panel'] = f
+    def stripes(a, b2, seed):
+        im = soft([a, mix(a, '#ffffff', .1)], seed); im[:, 4:8] = im[:, 12:16] = mt.hexc(b2); im[:, 4] = im[:, 12] = mt.hexc(mix(a, b2, .6)); return im
+    out['strPeach'] = stripes('#fbc6ab', '#ffeccf', 96); out['strButter'] = stripes('#f6dc92', '#fff3cc', 97); out['strLilac'] = stripes('#cdbaf0', '#efe8fb', 98)
+    f = blank(); f[:] = mt.hexc('#d87f88')
+    for y, art in enumerate(('w...w...w...w...', '.w.w.w.w.w.w.w.w', '..w...w...w...w.', '................', '.......w........', '......www.......', '.....wwwww......',
+                             '....www.www.....', '.....wwwww......', '......www.......', '.......w........', '................', 'p.p.p.p.p.p.p.p.', '.p.p.p.p.p.p.p.p', '................', '................')):
+        for x, ch in enumerate(art):
+            if ch != '.': f[y, x] = mt.hexc('#fdf0e6' if ch == 'w' else '#f3b9b6')
+    out['knit'] = f
+    def tiles(a, line, seed):
+        im = soft([a, mix(a, '#ffffff', .35), mix(a, '#ffffff', .6)], seed)
+        for i in (0, 8): im[i] = mt.hexc(line); im[:, i] = mt.hexc(line); im[i + 1, i + 1:i + 3] = mt.hexc('#ffffff'); im[i + 1, (i + 9) % 16:(i + 9) % 16 + 2] = mt.hexc('#ffffff')
+        return im
+    out['tileWhite'] = tiles('#f1f2f6', '#cfd2e2', 99); out['tileSky'] = tiles('#b4dbe8', '#eef8fa', 100)
+    f = soft(['#595291', '#5f5899', '#665fa1'], 101); s = '#fbe9a8'
+    dots(f, s, (4, 2), (3, 3), (4, 3), (5, 3), (4, 4), (12, 10), (11, 11), (12, 11), (13, 11), (12, 12)); dots(f, '#cfc6f2', (10, 3), (1, 9), (7, 7), (6, 13), (14, 5)); out['stars'] = f
+    f = soft(['#fbdde6', '#fce3ea', '#fde8ee'], 102)
+    for ox, oy in ((1, 2), (9, 10)):
+        for y, art in enumerate(('.hh.hh.', 'hhhhhhh', '.hhhhh.', '..hhh..', '...h...')):
+            for x, ch in enumerate(art):
+                if ch == 'h': f[oy + y, (ox + x) % 16] = mt.hexc('#f29ab4')
+    out['hearts'] = f
+    return out
+
+
 def furniture(accent):
     """{slot: picture} for make_terrain.build."""
-    pics = dict(house_pictures(accent), **tea_pictures(accent), **wood_pictures(accent))
+    pics = dict(house_pictures(accent), **tea_pictures(accent), **wood_pictures(accent), **room_pictures(accent))
     assert set(pics) == set(SLOTS), set(pics) ^ set(SLOTS)
     return {SLOTS[k]: im for k, im in pics.items()}
 

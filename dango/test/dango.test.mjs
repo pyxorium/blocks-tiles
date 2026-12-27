@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-const { roll, build, normalise, normaliseHouse, title, walk, clearView, passable, skyOf, seedFromHatchDate, START_RECIPE, FRONT, FEATURES, LANDS, CHOICES, HOUSE_BLOCKS, SLOTS, SIZE, BLOCKS: B, VERSION, _test } =
+const { roll, build, normalise, normaliseHouse, title, walk, clearView, passable, skyOf, seedFromHatchDate, START_RECIPE, FRONT, FEATURES, LANDS, CHOICES, HOUSE_BLOCKS, SLOTS, SIZE, BLOCKS: B, VERSION, planRoom, _test } =
   await import(process.env.DANGO || '../dango.js');           // DANGO: a broken copy, to prove the checks (prove.mjs)
 import { RECIPES, ROOM } from './recipes.mjs';
 
@@ -64,11 +64,11 @@ test('the file is a ClassicWorld the game can read, and defines every block of i
 });
 
 test('the blocks of its own: fixed numbers, clear of the other tiles\' (66 to 68, 80), pictures in the pack\'s free slots', () => {
-  assert.deepEqual(HOUSE_BLOCKS.map((d) => d.id), Array.from({ length: 39 }, (_, i) => 100 + i));
-  assert.equal(new Set(HOUSE_BLOCKS.map((d) => d.name)).size, 39);
+  assert.deepEqual(HOUSE_BLOCKS.map((d) => d.id), Array.from({ length: 114 }, (_, i) => 100 + i));
+  assert.equal(new Set(HOUSE_BLOCKS.map((d) => d.name)).size, 114);
   const py = fs.readFileSync(here('../../build/make_dango.py'), 'utf8'), names = [...py.slice(py.indexOf('SLOTS = {'), py.indexOf('PAL = {')).matchAll(/'(\w+)'/g)].map((m) => m[1]);
-  assert.deepEqual(Object.keys(SLOTS), names, 'the same slots, in the same order, as the pack'); assert.equal(SLOTS.wall, 112); assert.equal(SLOTS.ct2, 144); assert.equal(SLOTS.ladder, 148);
-  for (const d of HOUSE_BLOCKS) for (const f of d.faces) assert.ok(f <= 86 || (f >= 112 && f <= 148), d.name);
+  assert.deepEqual(Object.keys(SLOTS), names, 'the same slots, in the same order, as the pack'); assert.equal(SLOTS.wall, 112); assert.equal(SLOTS.ct2, 144); assert.equal(SLOTS.ladder, 148); assert.equal(SLOTS.hearts, 200);
+  for (const d of HOUSE_BLOCKS) for (const f of d.faces) assert.ok(f <= 86 || (f >= 112 && f <= 200), d.name);
 });
 
 test('water stays put: no water has air (or a plant) beside or below it', () => every((w, n) => {
@@ -250,4 +250,37 @@ test('the Cove: beach, dunes, a few blossom trees, flowers, and its feature (DG7
     if (f === 'island') { assert.ok(around(w, isle, [B.BLOSSOM], 4) >= 40, `${n}: its tree`); let shut = 0; for (let a = 0; a < 64; a++) if (w.get(isle.x + Math.round(9 * Math.cos(a / 32 * Math.PI)), SEA - 1, isle.z + Math.round(9 * Math.sin(a / 32 * Math.PI))) !== B.WATER) shut++; assert.equal(shut, 0, `${n}: water all round it`); }
   });
   assert.deepEqual(Object.keys(seen).sort(), [...LANDS.cove.features].sort()); assert.ok(COVES.every((w) => w.settings.tries < 40), 'every seed passes within forty tries');
+});
+
+// ---- stage 3: rooms from their records ----
+const slotsOf = (o) => Object.entries(o).map(([place, v]) => { const [item, variant] = v.split('/'); return { place, item, variant }; });
+const FULL = slotsOf({ wallpaper: 'starPaper/midnight', flooring: 'cabinFloor/walnut', 'rear:64': 'fireplace/brick', 'wall:64,32': 'snowyWindow/warm', 'wall:104,52': 'wallLedge/oak',
+  'wall:104,52/1': 'quill/butter', 'wall:104,52/2': 'recordPlayer/mint', 'wall:16,30': 'wallShelf/oak', 'wall:16,30/1': 'gingerbreadHouse/classic', 'rear:20': 'tv/peach', 'front:36': 'longLowTable/oak',
+  'front:36/1': 'cookieJar/sky', 'front:36/3': 'typewriter/rose', 'rug:64,80': 'snowflakeRug/red', 'back:64': 'floorCushion/sky', 'rear:104': 'bookcase/walnut', 'rear:112': 'floorLamp/butter',
+  'back:28': 'grandTree/evergreen', 'front:100': 'guitar/mint', 'front:64': 'couch/rose' });
+const houseAt = (w, x, y, z) => w.get(88 + x, 23 + y, 88 + z);
+
+test('a room from its record: its paper and floor, what we have drawn, and nothing else', () => {
+  const p = planRoom(FULL), names = p.blocks.map((b) => HOUSE_BLOCKS.find((d) => d.id === b[3])?.name);
+  assert.equal(p.paper, 'stars'); assert.equal(p.floor, 'walnut');
+  for (const n of ['Fireplace', 'Window', 'Quill and ink', 'Record player', 'Television', 'Long table, left', 'Cookie jar', 'Typewriter', 'Rug, back left', 'Floor cushion', 'Bookcase, top', 'Tall lamp, shade', 'Guitar']) assert.ok(names.includes(n), n);
+  assert.deepEqual(p.left.sort(), ['couch', 'gingerbreadHouse', 'grandTree', 'wallShelf']);
+  assert.ok(!names.includes('Wall shelf-W'), 'a shelf with nothing on it stays out');
+  assert.equal(new Set(p.blocks.map((b) => b.slice(0, 3).join())).size, p.blocks.length, 'one block a cell');
+  assert.ok(planRoom([{ place: 'constructor', item: 'toString', variant: '__proto__' }, { place: 'wallpaper', item: 'constructor', variant: 'x' }]).paper === undefined);
+});
+
+test('a room from its record: you can walk in to the back, the picture\'s place is clear, and the land is the same', () => {
+  const recipe = { seed: 1732643716, choices: { land: 'meadow', colour: 'ink' } }, plain = build(recipe);
+  const crowd = []; for (const row of ['rear', 'back', 'front']) for (let x = 4; x < 128; x += 8) crowd.push({ place: `${row}:${x}`, item: ['longLowTable', 'bookcase', 'sunflower', 'tv', 'desk'][crowd.length % 5], variant: '' });
+  for (const slots of [FULL, crowd, []]) {
+    const w = build(recipe, { kind: 'room', slots });
+    for (let z = 6; z <= 11; z++) for (const y of [1, 2]) assert.equal(houseAt(w, 8, y, z), B.AIR);
+    for (const x of [7, 8, 9]) for (const y of [2, 3]) assert.ok([B.AIR, B.COMICS, B.PAD].includes(houseAt(w, x, y, 5)) || y === 2, `${x},${y}`);
+    assert.ok(walk(w, w.spawn).has(96, 24, 94), 'to the middle of the room');
+    for (let i = 0; i < w.blocks.length; i++) if (w.blocks[i] !== plain.blocks[i]) {
+      const x = i % 192, z = ((i / 192) | 0) % 192; assert.ok(x >= 92 && x <= 100 && z >= 92 && z <= 99, 'only inside the house');
+    }
+    assert.ok(roll(recipe, { kind: 'room', slots }).cw.length < 80_000);
+  }
 });
