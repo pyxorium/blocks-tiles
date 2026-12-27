@@ -22,3 +22,5 @@ half). The Meadow keeps the game's own leaves, so its worlds are as round 1 left
 A pet's room can be given as its record has it: `{ kind: 'room', slots: [{ place: 'rear:64', item: 'fireplace', variant: 'brick' }, …] }`.
 `planRoom` finds each thing's place in the house (7 wide, 6 deep), the nearest of our wall patterns and floors, and lists what it
 left out. Things we haven't drawn are left out, never a plain box. The older form (`things`, with `desk-1`) still gives the same bytes.
+
+Dec 26, stage 3: Atmochi's `floor-right` is against the back wall, on the right (it was in the middle row). No recorded world has it.

@@ -168,7 +168,7 @@ with sync_playwright() as p:
         ok(f'{tag}: the page says touch-action none (html, body, canvas) and overscroll-behavior none (html, body)',
            css['html'] == ['none', 'none'] and css['body'] == ['none', 'none'] and css['canvas'] == 'none', json.dumps(css))
         ctx.close()
-        if (tile / 'mandala-gen.js').exists(): pinch_then_tap(b, tag)
+        if (tile / 'mandala-gen.js').exists() or (tile / 'dango-gen.js').exists(): pinch_then_tap(b, tag)
     b.close()
 srv.shutdown()
 print(f'\n{sum(results)} of {len(results)} checks pass')

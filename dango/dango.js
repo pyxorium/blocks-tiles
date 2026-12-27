@@ -1053,7 +1053,7 @@ const nearest = (table, s) => { const t = s && Object.hasOwn(table, s.item) ? ta
 const thingFor = (item) => (Object.hasOwn(THINGS, item) ? THINGS[item] : null);
 // Atmochi's named places on its 128-wide picture; the others say where they are (rear:64, wall:104,52). floor-back is the
 // desk's place, on the right.
-const NAMED = { 'floor-left': ['rear', 16], 'floor-mid': ['rear', 64], 'floor-right': ['back', 112], 'floor-back': ['rear', 112],
+const NAMED = { 'floor-left': ['rear', 16], 'floor-mid': ['rear', 64], 'floor-right': ['rear', 112], 'floor-back': ['rear', 112],
   'wall-left': ['wall', 24], 'wall-mid': ['wall', 64], 'wall-right': ['wall', 104], rug: ['rug', 64, 84] };
 const ROW = { rear: 5, back: 7, front: 9 };
 function whereIs(place) {

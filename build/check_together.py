@@ -44,7 +44,8 @@ PARTS = A.parts.split(',')
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOM = os.path.join(HERE, 'page', 'test-room.html')
 # Mandala Blocks (it ships the generator) or Thunderbird Blocks
-MANDALA = os.path.exists(os.path.join(A.tile, 'mandala-gen.js'))
+DANGO = os.path.exists(os.path.join(A.tile, 'dango-gen.js'))      # Dango Blocks (its stage 3): Mandala's menus, its own worlds; Walk in glides
+MANDALA = DANGO or os.path.exists(os.path.join(A.tile, 'mandala-gen.js'))
 
 # Deliberate breakages (each must make this check fail): text in tile-host.js (or the test room) and its replacement.
 BREAKS = {
@@ -822,6 +823,7 @@ def run_recipe(pg, D):
        wait(lambda: st(a)['session']['name'] == 'Two gates' and in_session(a) and st(a)['session']['recipe'] is None, 30 + D / 20), st(a)['session'])
 
 START = {'generator': 'mandala', 'version': 1, 'seed': 4422, 'choices': {'family': 'rivers', 'points': 8, 'palette': 'desert'}}
+if DANGO: START = {'generator': 'dango', 'version': 1, 'seed': 64, 'choices': {'land': 'meadow', 'colour': 'dango'}}
 def roll(f, i): return f.evaluate(f'Module._Tile_TestRoll({i})')   # 0 view from above, 1 screen (1 start, 2 New world, 4 above)
 def walked_in(f):   # off the start, playing the starting world (Walk in)
     f.evaluate('Module.tileRoll.walkIn()')
@@ -866,7 +868,7 @@ def run_mandala(pg, D):
     gclick(pg, a, *P_ABOVE)
     ok(tag + 'MD View from above... opens the view from above', roll(a, 0) == 1 and roll(a, 1) == 4, (roll(a, 0), roll(a, 1)))
     escape(pg, a)
-    ok(tag + 'MD ...and Escape walks back in', roll(a, 0) == 0 and roll(a, 1) == 0)
+    ok(tag + 'MD ...and Escape walks back in', wait(lambda: roll(a, 0) == 0 and roll(a, 1) == 0, 8 if DANGO else 0.1))
     # Sam starts; Robin joins from the start screen (entering closes it)
     wait(lambda: a.evaluate('__blocksTogether.start()') or st(a)['status'] != 'alone', 10)
     ok(tag + 'MD Sam starts building together', wait(lambda: in_session(a), 30), st(a))
@@ -891,6 +893,7 @@ def run_mandala(pg, D):
     place(b, [[30, 14, 30, 41]])
     ok(tag + "MD Robin builds on while Sam looks from above; Sam's game has the block", wait(lambda: block(a, 30, 14, 30) == 41, 10 + D / 50), block(a, 30, 14, 30))
     escape(pg, a)
+    wait(lambda: roll(a, 0) == 0, 8 if DANGO else 0.1)
     ok(tag + 'MD Escape: Sam back in the session where he stood', roll(a, 0) == 0 and in_session(a) and
        all(abs(x - y) < 0.3 for x, y in zip(player(a)[:3], stood[:3])), (stood, player(a)))
     a.evaluate('_Tile_TestShowMenu(0)'); time.sleep(0.8)

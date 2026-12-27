@@ -1,4 +1,4 @@
-# Thunderbird Blocks and Mandala Blocks: how the tiles are made
+# Thunderbird Blocks, Mandala Blocks and Dango Blocks: how the tiles are made
 
 Everything in `..\tiles\thunderbird\` (Thunderbird Blocks) is made from what is in this folder. Only a tile's folder in `..\tiles\` is published (appmosphe.re's
 Publish uploads every file in the folder it's given, so nothing from here goes in there).
@@ -20,12 +20,31 @@ Nothing here needs to run on Windows unless the tile is rebuilt.
    the same flags plus `CC_TILE_ROLL`, in its own `build/webtile-roll` folder; since its building together round, stage 2,
    with `CC_TILE_TOGETHER` too, for version 3). Thunderbird Blocks' game from the same patch is still version 8 byte for
    byte (checked Dec 10).
+6. `make -f misc/makefiles/webtile-dango.mk RELEASE=1` writes `ClassiCube-dango.js` and `.wasm` (Dango Blocks: Mandala Blocks'
+   flags plus `CC_TILE_DANGO` and `CC_TILE_PET`). The other two games from the same patch are still byte for byte Thunderbird
+   Blocks version 10's and Mandala Blocks version 5's (checked Dec 26, from a fresh checkout).
 
 What the patch changes (every change is marked "Block sandbox tile" or "Thunderbird Blocks tile"):
 - `misc/makefiles/webtile.mk` (new): the tile's build (`-DCC_TILE_SYSFONT -DCC_TILE_ABOUT -DCC_TILE_INPUT -DCC_TILE_MUSIC -DCC_TILE_WORLDS
   -DCC_TILE_BLOCKS -DCC_TILE_PACKS -DCC_TILE_PORTALS -DCC_TILE_TOGETHER`, no `.html`). `misc/makefiles/webtile-roll.mk` (new,
   Mandala Blocks): the same nine flags with `-DCC_TILE_ROLL` (`CC_TILE_TOGETHER` added in Mandala Blocks' building together
   round, stage 2, Dec 10).
+- Dango Blocks, stage 3 (Dec 26; `claude/dango-blocks-plan.md`, DG2 to DG91). Two flags, so the pet could be switched on in the
+  other tiles later (DG1):
+  - `CC_TILE_DANGO`, the world side. `Tile_Web.c`: Walk in is a **glide** (`Tile_OverviewGlide`, 3.2 s, from the view from above
+    down to the player's eyes; the clouds and the haze come back on the way; a click, Escape, Enter or Space goes straight
+    down), also from "View from above..."; the view turns **from the first frame** and again a second after letting go.
+    (Found: Mandala Blocks' pause at opening is its start screen letting go of a drag nobody made, which starts the
+    four-second wait. For its next rebuild.) Three tunes in place of folk and ambient; the page's table of **house blocks
+    defined in every world** (`Module.tileBlocks`), one of each four-way piece in the block list, the game's own Dandelion,
+    Rose and mushrooms left out; `Tile_RollHere()` (Walk in where a saved home's file says). `Formats.c`: a saved world keeps
+    the way you were facing (upstream keeps only the place). `Menus.c`: the glide's own empty screen; About's words.
+  - `CC_TILE_PET`, `Tile_Pet.c` (new): the pet and the framed picture. The walking is the approved mockups', on real blocks:
+    it hops one up, drops three, goes round furniture, floats, finds the door (a search over the blocks round you), waits
+    while you fly or dive, pops back when left behind or shut in. `Game.c`: drawn after the players, its shadow and hearts
+    after the world. `InputHandler.c`: a breaking click on it is a pat, and nothing breaks until the button is let go; a
+    quick tap on a phone pats it under the finger. `Menus.c`: "Pet: on / off" under the New world row. `Tile_TestPet`,
+    `Tile_TestPetAt` and `Tile_TestPetRun` are for the checks.
 - Mandala Blocks gets building together, stage 2 (`CC_TILE_ROLL` and `CC_TILE_TOGETHER` together; `claude/mandala-together-notes.md`,
   MT2, MT3, MT7): `Menus.c`: **in a room, Build together's wide button just below the "New world..." / "View from above..." row,
   above Back to game** (the five rows 50 apart, or 45 in a box under 440 high so Back to game stays clear; in a narrow, tall
@@ -455,3 +474,17 @@ the Foundry's `scripts/set-tile-screenshot.mjs`.
   and `portalLog`; put `tile=` last).
 
 Messages to a host (draft, the shared layer): see the top of `page/tile-host.js`.
+
+## Dango Blocks (stage 3)
+- `page-dango/`: `index.html`, `tile-host.src.js` (edit this one) and `tile-host.js` (stitched). The pet's messages are written
+  down at the top of `tile-host.src.js`. **`test-raku.html` stands in for Raku** until its side is built: in the repo's top folder
+  `py -m http.server 8095 --bind 127.0.0.1`, then http://127.0.0.1:8095/build/page-dango/test-raku.html. It reads the two
+  test pets live from their public records; `test-pets.js` beside it (not in the repo: the pictures are Atmochi's) is a kept
+  copy for when they can't be reached.
+- The packs: `make_pack.py OUT/dango-<colour> dango-<colour>` for the eight. The tunes: `claude/dango-pack-tools/dango_music.py`
+  in the project; the approved renders are in `tiles/dango/static/music/`, which `--music` also accepts.
+- `python3 make_tile.py ../tiles/dango --tile dango --game ClassiCube-dango --cc CC --pack STORYBOOK --winter WINTER
+  --mandala-pack MANDALA --dango-packs DIR --generator ../dango/dango.js --page page-dango --music ../tiles/dango/static/music
+  --sounds SOUNDS --builders BUILDERS` (copy the tunes elsewhere first: the output folder is emptied).
+- `check_dango.py ../tiles/dango ../dango/test/expected-v1.json OUT [part ...]`; `prove_dango.py` breaks the tile and shows it is
+  caught. Also run on it: `check_together.py`, `check_touch_scroll.py`, `check_long_press.py`, `check_chains_roll.py OUT a dango`.

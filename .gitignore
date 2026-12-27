@@ -36,3 +36,6 @@ Thumbs.db
 *password*
 *secret*
 *token*
+
+# Dango Blocks: the test page's kept pets (Atmochi's art, not ours)
+build/page-dango/test-pets.js

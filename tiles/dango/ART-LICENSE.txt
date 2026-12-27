@@ -1,0 +1,8 @@
+Dango Blocks: the Dango texture pack in its eight colours, the Storybook, Winter and Mandala packs,
+the worlds the generator rolls, their houses and furniture, the dango picture, the music (three
+tunes) and the footsteps and block sounds, by Thunderbird Cafe, all generated from code for this
+tile (no samples). Dedicated to the public domain under CC0 1.0:
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Not ours, and not in this tile: a player's own Atmochi pet and the picture of its room, which the
+page around the tile may hand over while they play. They are Atmochi's art (https://atmochi.pet).

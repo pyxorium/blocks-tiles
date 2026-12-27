@@ -11,7 +11,7 @@ import os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MARK = b'  // @@ together.js @@ (build/together.js is stitched in here by build/stitch_pages.py)\n'
-PAGES = ['page', 'page-mandala']
+PAGES = ['page', 'page-mandala', 'page-dango']
 
 def stitched(page):
     src = open(os.path.join(HERE, page, 'tile-host.src.js'), 'rb').read()

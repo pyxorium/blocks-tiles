@@ -1,0 +1,88 @@
+{
+  "name": "Dango Blocks",
+  "short_name": "Dango Blocks",
+  "description": "A small cosy block world with a little house to furnish, made with the open-source ClassiCube engine (an independent project, not affiliated with or endorsed by ClassiCube). Opened in Raku with an Atmochi pet, the world is rolled from your pet, and it comes along as you build.",
+  "categories": [
+    "games"
+  ],
+  "sizing": {
+    "width": 960,
+    "height": 540,
+    "minWidth": 480,
+    "minHeight": 270
+  },
+  "icons": [],
+  "screenshots": [],
+  "resources": {
+    "/": {
+      "content-type": "text/html",
+      "content-security-policy": "default-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; worker-src 'none'; form-action 'none'; manifest-src 'none'; object-src 'none'; base-uri 'none';"
+    },
+    "/ART-LICENSE.txt": {
+      "content-type": "text/plain"
+    },
+    "/ClassiCube.js": {
+      "content-type": "text/javascript"
+    },
+    "/LICENSE-ClassiCube.txt": {
+      "content-type": "text/plain"
+    },
+    "/dango-gen.js": {
+      "content-type": "text/javascript"
+    },
+    "/static/ClassiCube.wasm.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/builders.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/music/little-hops.ogg.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/music/lullaby.ogg.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/music/tea-room.ogg.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/packs/dango-butter.zip.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/packs/dango-dango.zip.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/packs/dango-ink.zip.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/packs/dango-lavender.zip.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/packs/dango-mint.zip.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/packs/dango-peach.zip.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/packs/dango-rose.zip.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/packs/dango-sky.zip.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/packs/mandala.zip.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/packs/storybook.zip.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/packs/winter.zip.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/static/sounds.bin": {
+      "content-type": "application/octet-stream"
+    },
+    "/tile-host.js": {
+      "content-type": "text/javascript"
+    }
+  }
+}

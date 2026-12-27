@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dango Blocks: a stand-in for Raku</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #1a1c26; color: #e6e4f0; font: 15px/1.45 system-ui, sans-serif; }
+  header { padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
+  .group { display: flex; gap: 6px; align-items: center; }
+  button { font: inherit; color: inherit; background: #2c2f40; border: 1px solid #474b63; border-radius: 7px; padding: 5px 12px; cursor: pointer; }
+  button:hover { background: #383c52; } button[aria-pressed=true] { background: #6d5fb0; border-color: #8f82d0; } button:disabled { opacity: .45; cursor: default; }
+  iframe { border: 0; display: block; margin: 0 auto; background: #000; }
+  #say { padding: 6px 14px; color: #bdb9d4; min-height: 1.45em; }
+  details { padding: 4px 14px 20px; } pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #12131b; padding: 10px; border-radius: 7px; font-size: 12.5px; }
+</style></head><body>
+<header>
+  <div class="group" id="who"><span>Signed in as</span>
+    <button data-who="popcorn">popcorn tea</button><button data-who="genmaicha">Genmaicha</button><button data-who="none">no pet</button></div>
+  <div class="group"><button id="home" disabled>Open my saved home</button><button id="other" disabled>Open the last other world I saved</button></div>
+  <div class="group" id="size"><span>Size</span><button data-size="fill">Fill</button><button data-size="960x540">960 × 540</button><button data-size="390x700">Phone</button></div>
+</header>
+<iframe id="t" title="Dango Blocks"></iframe>
+<div id="say" role="status"></div>
+<details><summary>Messages (what stage 4 builds Raku's side from)</summary><pre id="log"></pre></details>
+<!-- the two pets as read on Dec 27 2026, for when their records can't be reached (not in the repo: it is Atmochi's art) -->
+<script src="test-pets.js"></script>
+<script>
+// Stands in for Raku until stage 4 (DG82): reads a player's Atmochi pet and room from their public records, hands them to
+// the tile in the welcome, and keeps what Raku will keep (the pet switched off, the pack, saved worlds), per pet, in this
+// browser. The messages are written down at the top of page-dango/tile-host.src.js.
+//   ?tile=…  the tile's address (default ../../tiles/dango/);  ?who=popcorn|genmaicha|none;  ?live=0  don't read the records
+(function () {
+  'use strict';
+  var Q = new URLSearchParams(location.search), TILE = new URL(Q.get('tile') || '../../tiles/dango/index.html', location.href).href;
+  var UP = 'tiles-protocol-up-blocks-payload', DOWN = 'tiles-protocol-down-blocks-payload';
+  var WHO = {
+    popcorn: { did: 'did:plc:6vxjigxrqizmbo56gojxico3', pds: 'https://fibercap.us-west.host.bsky.network', username: 'thunderbird' },
+    genmaicha: { did: 'did:plc:rqbqpaaluty5v47jwciowpik', pds: 'https://meadow.us-east.host.bsky.network', username: 'pyxorium' },
+    none: { username: 'guest' }
+  };
+  var $ = function (id) { return document.getElementById(id); }, frame = $('t');
+  var who = WHO[Q.get('who')] ? Q.get('who') : 'popcorn', world = null, started = 0;
+  window.hostLog = [];                       // every message, for the checks
+  window.lastWelcome = null;
+
+  function keep(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem('dango-test-' + k)); if (v === null) localStorage.removeItem('dango-test-' + k); else localStorage.setItem('dango-test-' + k, JSON.stringify(v)); } catch (e) { } return null; }
+  function b64(buf) { var u = new Uint8Array(buf), s = ''; for (var i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s); }
+  function unb64(s) { var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; }
+  function say(t) { $('say').textContent = t; }
+  function short(k, v) { return v instanceof ArrayBuffer || ArrayBuffer.isView(v) ? '<' + v.byteLength + ' bytes>' : v; }
+  function log(way, p) { hostLog.push({ way: way, p: p }); $('log').textContent = way + ' ' + JSON.stringify(p, short, 1) + '\n\n' + $('log').textContent.slice(0, 20000); }
+
+  // ---- a player's pet, from their records, as Raku will read it ----
+  // pet: the value of dev.arigonzalez.atmochi.pet/self; room: of dev.arigonzalez.atmochi.room/self
+  function petMessage(pet, room, sheetBytes, picture) {
+    var owned = {}, s = pet.spriteSheet || {};
+    (pet.inventory || []).forEach(function (i) { owned[i.id] = i; });
+    var m = {
+      name: pet.name, color: pet.color, hatchedAt: pet.hatchedAt,
+      sheet: { bytes: sheetBytes, columns: s.columns, rows: s.rows, frameWidth: s.frameWidth, frameHeight: s.frameHeight, animationSpeed: s.animationSpeed },
+      room: { slots: ((room && room.slots) || []).map(function (x) { var i = owned[x.owned]; return i ? { place: x.slot, item: i.item, variant: i.variant } : null; }).filter(Boolean) }
+    };
+    if (picture) m.picture = { bytes: picture };
+    return m;
+  }
+  function record(w, name) {
+    return fetch(w.pds + '/xrpc/com.atproto.repo.getRecord?repo=' + w.did + '&collection=dev.arigonzalez.atmochi.' + name + '&rkey=self').then(function (r) { if (!r.ok) throw new Error(name + ' ' + r.status); return r.json(); }).then(function (j) { return j.value; });
+  }
+  function live(w, picture) {
+    return Promise.all([record(w, 'pet'), record(w, 'room').catch(function () { return null; })]).then(function (got) {
+      var cid = got[0].spriteSheet.spriteSheet.ref.$link;
+      return fetch(w.pds + '/xrpc/com.atproto.sync.getBlob?did=' + w.did + '&cid=' + cid).then(function (r) { if (!r.ok) throw new Error('sheet ' + r.status); return r.arrayBuffer(); }).then(function (b) { return petMessage(got[0], got[1], b, picture); });
+    });
+  }
+  function petFor(id) {
+    if (id === 'none') return Promise.resolve(null);
+    var k = (window.TEST_PETS || {})[id], picture = k && k.picture ? unb64(k.picture) : null;
+    var kept = k ? petMessage(k.pet, k.room, unb64(k.sheet), picture) : null;
+    if (Q.get('live') === '0') { say(kept ? 'Using the kept copy of the pet.' : 'No kept copy.'); return Promise.resolve(kept); }
+    return Promise.race([live(WHO[id], picture), new Promise(function (_, no) { setTimeout(function () { no(new Error('too slow')); }, 6000); })]).then(function (p) {
+      say(p.name + ' and its room, read just now from its records.'); return p;
+    }, function (e) { say((kept ? 'The records couldn’t be read (' + e.message + '), so this is the kept copy from Dec 27.' : 'The records couldn’t be read (' + e.message + ').') + (k && k.note && !k.real ? ' ' + k.note : '')); return kept; });
+  }
+
+  // ---- the host ----
+  function send(kind, fields) { var p = Object.assign({ kind: kind }, fields || {}); log('host → tile', p); frame.contentWindow.postMessage({ action: DOWN, payload: p }, '*'); }
+  window.send = send;
+  function worldFrom(k) { var w = keep(who + k); if (!w) return null; var m = { name: w.name, bytes: unb64(w.b64) }; if (w.pack) m.pack = w.pack; if (w.home) m.home = true; return m; }
+  function buttons() {
+    document.querySelectorAll('[data-who]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.who === who); });
+    $('home').disabled = !keep(who + '-home'); $('other').disabled = !keep(who + '-other');
+  }
+  function open(w) { world = w; started++; frame.src = TILE + (TILE.indexOf('?') < 0 ? '?' : '&') + 'n=' + started; buttons(); }
+  window.addEventListener('message', function (ev) {
+    if (ev.source !== frame.contentWindow) return;
+    var d = ev.data; if (!d || d.action !== UP || !d.payload) return;
+    var m = d.payload; log('tile → host', m);
+    if (m.kind === 'hello') {
+      var w = { host: 'raku', username: WHO[who].username, worlds: true };
+      if (who !== 'none') w.signedIn = true;
+      var pack = keep(who + '-pack'); if (pack) w.pack = pack;
+      if (petNow) w.pet = petNow;
+      if (keep(who + '-pet-off')) w.petOn = false;
+      if (world) w.world = world;
+      window.lastWelcome = w; send('welcome', w);
+    } else if (m.kind === 'pet-switched') keep(who + '-pet-off', m.on ? null : true);
+    else if (m.kind === 'pack-chosen') keep(who + '-pack', m.pack);
+    else if (m.kind === 'world-saved') {
+      keep(who + (m.home ? '-home' : '-other'), { name: m.name, b64: b64(m.bytes), pack: m.pack, home: !!m.home }); buttons();
+      say('Saved “' + m.name.replace(/\.cw$/, '') + '”' + (m.home ? ' as your home.' : '.'));
+    } else if (m.kind === 'gateway-entered') send('note', { text: "This doesn't lead anywhere yet." });
+  });
+  // as Raku frames a tile: no pointer lock (drag with the right button to look), no full screen
+  frame.setAttribute('sandbox', Q.get('sandbox') || 'allow-downloads allow-forms allow-modals allow-same-origin allow-scripts');
+
+  var petNow = null;
+  function choose(id, w) { who = id; buttons(); say('Reading the pet…'); petFor(id).then(function (p) { if (who !== id) return; petNow = p; if (!p && id === 'none') say('Signed out, or no pet: the tea room.'); open(w || null); }); }
+  function size(s) {
+    document.querySelectorAll('[data-size]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.size === s); }); keep('size', s);
+    var wh = s === 'fill' ? [innerWidth, Math.max(360, innerHeight - frame.getBoundingClientRect().top - scrollY - 36)] : s.split('x').map(Number);
+    frame.style.width = wh[0] + 'px'; frame.style.height = wh[1] + 'px';
+  }
+  document.querySelectorAll('[data-who]').forEach(function (b) { b.onclick = function () { choose(b.dataset.who); }; });
+  document.querySelectorAll('[data-size]').forEach(function (b) { b.onclick = function () { size(b.dataset.size); }; });
+  $('home').onclick = function () { open(worldFrom('-home')); }; $('other').onclick = function () { open(worldFrom('-other')); };
+  addEventListener('resize', function () { if (keep('size') === 'fill' || !keep('size')) size('fill'); });
+  size(Q.get('size') || keep('size') || 'fill');
+  choose(who);
+})();
+</script></body></html>

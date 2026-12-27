@@ -285,3 +285,10 @@ test('a room from its record: you can walk in to the back, the picture\'s place 
     assert.ok(roll(recipe, { kind: 'room', slots }).cw.length < 80_000);
   }
 });
+
+test('Atmochi\'s floor-right place is against the back wall, on the right, beside a bookcase in the corner (DG90, changed Dec 26)', () => {
+  const at = (slots) => planRoom(slotsOf(slots)).blocks.filter((b) => b[3] === B.TV || b[3] === B.ANT);
+  assert.deepEqual(at({ 'floor-right': 'tv/mint' }), [[11, 1, 5, B.TV], [11, 2, 5, B.ANT]], 'alone: in the corner');
+  assert.deepEqual(at({ 'floor-left': 'fireplace/stone', 'floor-right': 'tv/mint', 'floor-back': 'bookcase/oak', 'on-floor-back-1': 'cookieJar/sky', 'wall-left': 'snowyWindow/warm' }),
+    [[10, 1, 5, B.TV], [10, 2, 5, B.ANT]], 'a bookcase in the corner: beside it');
+});

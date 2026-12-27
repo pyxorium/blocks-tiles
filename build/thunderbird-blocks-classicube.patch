@@ -1,3 +1,31 @@
+diff --git a/misc/makefiles/webtile-dango.mk b/misc/makefiles/webtile-dango.mk
+new file mode 100644
+index 000000000..dde5d364a
+--- /dev/null
++++ b/misc/makefiles/webtile-dango.mk
+@@ -0,0 +1,22 @@
++SOURCE_DIRS := src src/webclient
++BUILD_DIR	:= build/webtile-dango
++TARGET 		:= ClassiCube-dango
++
++CFLAGS	:= -DCC_TILE_SYSFONT -DCC_TILE_ABOUT -DCC_TILE_INPUT -DCC_TILE_MUSIC -DCC_TILE_WORLDS -DCC_TILE_BLOCKS -DCC_TILE_PACKS -DCC_TILE_PORTALS -DCC_TILE_TOGETHER -DCC_TILE_ROLL -DCC_TILE_DANGO -DCC_TILE_PET
++LDFLAGS	:= -O2 -s WASM=1 -s NO_EXIT_RUNTIME=1 -s ABORTING_MALLOC=0 -s ALLOW_MEMORY_GROWTH=1 -s ENVIRONMENT=web -s TOTAL_STACK=256Kb
++LIBS 	:= --js-library src/webclient/interop_web.js
++include misc/makefiles/common_config.mk
++
++
++#---------------------------------------------------------------------------------
++# executable generation
++#---------------------------------------------------------------------------------
++CC      := emcc
++OEXT    := .js
++include misc/makefiles/common_build.mk
++
++
++#---------------------------------------------------------------------------------
++# common targets
++#---------------------------------------------------------------------------------
++include misc/makefiles/common_targets.mk
 diff --git a/misc/makefiles/webtile-roll.mk b/misc/makefiles/webtile-roll.mk
 new file mode 100644
 index 000000000..90a3486c3
@@ -172,11 +200,30 @@ index 8b206a334..0b84dca11 100644
  	Drawer2D.BlackTextShadows = Options_GetBool(OPT_BLACK_TEXT, false);
  }
  
+diff --git a/src/Formats.c b/src/Formats.c
+index 74c020644..bf9bb4f29 100644
+--- a/src/Formats.c
++++ b/src/Formats.c
+@@ -1597,8 +1597,14 @@ cc_result Cw_Save(struct Stream* stream) {
+ 		cur  = Nbt_WriteUInt16(cur, "X", (cc_uint16)p->Base.Position.x);
+ 		cur  = Nbt_WriteUInt16(cur, "Y", (cc_uint16)p->Base.Position.y);
+ 		cur  = Nbt_WriteUInt16(cur, "Z", (cc_uint16)p->Base.Position.z);
++#ifdef CC_TILE_DANGO
++		/* Dango Blocks tile (DG80): facing the way you were, too, so a saved home's glide ends as you left it */
++		cur  = Nbt_WriteUInt8(cur,  "H", Math_Deg2Packed(p->Base.Yaw));
++		cur  = Nbt_WriteUInt8(cur,  "P", Math_Deg2Packed(p->Base.Pitch));
++#else
+ 		cur  = Nbt_WriteUInt8(cur,  "H", Math_Deg2Packed(p->SpawnYaw));
+ 		cur  = Nbt_WriteUInt8(cur,  "P", Math_Deg2Packed(p->SpawnPitch));
++#endif
+ 	} *cur++ = NBT_END;
+ 	cur = Nbt_WriteArray(cur, "BlockArray", World.Volume);
+ 
 diff --git a/src/Game.c b/src/Game.c
-index 20b41579f..e78e6f589 100644
+index 20b41579f..6b53433ce 100644
 --- a/src/Game.c
 +++ b/src/Game.c
-@@ -449,6 +449,15 @@ static void Game_Load(void) {
+@@ -449,6 +449,18 @@ static void Game_Load(void) {
  		if (comp->Init) comp->Init();
  	}
  
@@ -189,10 +236,33 @@ index 20b41579f..e78e6f589 100644
 +#ifdef CC_TILE_ROLL
 +	{ extern void Tile_RollInit(void); Tile_RollInit(); }   /* Mandala Blocks tile: rolled worlds (stage 3) */
 +#endif
++#ifdef CC_TILE_PET
++	{ extern void Tile_PetInit(void); Tile_PetInit(); }   /* Dango Blocks tile: the pet (Tile_Pet.c) */
++#endif
  	TexturePack_ExtractCurrent(true);
  	if (TexturePack_DefaultMissing) {
  		Window_ShowDialog("Missing file",
-@@ -662,8 +671,20 @@ static void LimitFPS(void) {
+@@ -508,6 +520,9 @@ static void Render3DFrame(float delta, float t) {
+ 	AxisLinesRenderer_Render();
+ 	Entities_RenderModels(delta, t);
+ 	EntityNames_Render();
++#ifdef CC_TILE_PET
++	{ extern void Tile_PetRender(float delta); Tile_PetRender(delta); }   /* Dango Blocks tile: the pet, the framed picture */
++#endif
+ 
+ 	Particles_Render(t);
+ 
+@@ -516,6 +531,9 @@ static void Render3DFrame(float delta, float t) {
+ 	EnvRenderer_RenderMapSides();
+ 
+ 	EntityShadows_Render();
++#ifdef CC_TILE_PET
++	{ extern void Tile_PetRenderSoft(void); Tile_PetRenderSoft(); }   /* its shadow and hearts */
++#endif
+ 	EnvRenderer_RenderClouds();
+ 	EnvRenderer_RenderSky();
+ 
+@@ -662,8 +680,20 @@ static void LimitFPS(void) {
  }
  #endif
  
@@ -213,7 +283,7 @@ index 20b41579f..e78e6f589 100644
  	/* int MS = delta * 1000; Platform_Log1("ELAPSED: %i ms", &MS); */
  
  	if (!Gui_GetBlocksWorld()) {
-@@ -679,6 +700,9 @@ static CC_INLINE void Game_DrawFrame(float delta, float t) {
+@@ -679,6 +709,9 @@ static CC_INLINE void Game_DrawFrame(float delta, float t) {
  	} else {
  		RayTracer_SetInvalid(&Game_SelectedPos);
  	}
@@ -240,8 +310,53 @@ index f96a771f2..86c6e7673 100644
  	{ 0, 0 }, { 0, 0 }, { 0, 0 },           /* BIND_AUTOROTATE, BIND_HOTBAR_SWITCH, BIND_SMOOTH_CAMERA */
  	{ 0, 0 }, { 0, 0 }, { 0, 0 },           /* BIND_DROP_BLOCK, BIND_IDOVERLAY, BIND_BREAK_LIQUIDS */
  	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, /* BIND_LOOK_UP, BIND_LOOK_DOWN, BIND_LOOK_RIGHT, BIND_LOOK_LEFT */
+diff --git a/src/InputHandler.c b/src/InputHandler.c
+index 780e8d3f9..cec29e3c4 100644
+--- a/src/InputHandler.c
++++ b/src/InputHandler.c
+@@ -402,9 +402,20 @@ static cc_bool CheckIsFree(BlockID block) {
+ 	return true;
+ }
+ 
++#ifdef CC_TILE_PET
++/* Dango Blocks tile (DG86): a breaking click on the pet is a pat, and the block behind is safe (Tile_Pet.c) */
++extern cc_bool Tile_PetClick(cc_bool fresh);
++extern cc_bool Tile_PetTap(int px, int py);
++static cc_bool pet_freshClick;
++#endif
+ static void InputHandler_DeleteBlock(void) {
+ 	IVec3 pos;
+ 	BlockID old;
++#ifdef CC_TILE_PET
++	cc_bool pets = Tile_PetClick(pet_freshClick);
++	pet_freshClick = false;
++	if (pets) return;
++#endif
+ 	/* always play delete animations, even if we aren't deleting a block */
+ 	HeldBlockRenderer_ClickAnim(true);
+ 
+@@ -519,6 +530,9 @@ static void CheckBlockTap(int i) {
+ 	int btn, pressed;
+ 	if (Game.Time > touches[i].start + 0.25) return;
+ 	if (touches[i].type != TOUCH_TYPE_ALL)   return;
++#ifdef CC_TILE_PET
++	if (Tile_PetTap(Pointers[i].x, Pointers[i].y)) return;   /* a quick tap on the pet is always a pat */
++#endif
+ 
+ 	if (Input_TapMode == INPUT_MODE_PLACE) {
+ 		btn = MOUSE_RIGHT;
+@@ -599,6 +613,9 @@ static cc_bool BindTriggered_DeleteBlock(int key, struct InputDevice* device) {
+ 	if (Gui.InputGrab) return false;
+ 	
+ 	MouseStatePress(MOUSE_LEFT);
++#ifdef CC_TILE_PET
++	pet_freshClick = true;
++#endif
+ 	InputHandler_DeleteBlock();
+ 	return true;
+ }
 diff --git a/src/MenuOptions.c b/src/MenuOptions.c
-index c9a2d294c..399c5bf80 100644
+index c9a2d294c..907f959af 100644
 --- a/src/MenuOptions.c
 +++ b/src/MenuOptions.c
 @@ -1130,6 +1130,13 @@ static void MiO_SetSounds(int v) {
@@ -258,19 +373,25 @@ index c9a2d294c..399c5bf80 100644
  static cc_bool MiO_GetViewBob(void) { return Game_ViewBobbing; }
  static void    MiO_SetViewBob(cc_bool v) { 
  	Game_ViewBobbing = v;
-@@ -1176,6 +1183,11 @@ static void MiscSettingsScreen_InitWidgets(struct MenuOptionsScreen* s) {
+@@ -1176,6 +1183,17 @@ static void MiscSettingsScreen_InitWidgets(struct MenuOptionsScreen* s) {
  		MenuOptionsScreen_AddInt(s,  "Sounds volume",
  			   0, 100,  DEFAULT_SOUNDS_VOLUME,
  			MiO_GetSounds,  MiO_SetSounds, NULL);
 +#ifdef CC_TILE_MUSIC
++#ifdef CC_TILE_DANGO
++		MenuOptionsScreen_AddEnum(s, "Music", Tile_MusicNames, 5,
++			Tile_MusicGetChoice, Tile_MusicSetChoice,
++			"&eOne of three little tunes, all of them, or none.\n&eNow and then, with quiet in between.");
++#else
 +		MenuOptionsScreen_AddEnum(s, "Music", Tile_MusicNames, 4,
 +			Tile_MusicGetChoice, Tile_MusicSetChoice,
 +			"&eFolk, ambient, both or none.\n&eA piece now and then, with quiet in between.");
 +#endif
++#endif
  
  		MenuOptionsScreen_AddBool(s, "Block physics",
  			MiO_GetPhysics, MiO_SetPhysics, NULL);
-@@ -1197,7 +1209,11 @@ static void MiscSettingsScreen_InitWidgets(struct MenuOptionsScreen* s) {
+@@ -1197,7 +1215,11 @@ static void MiscSettingsScreen_InitWidgets(struct MenuOptionsScreen* s) {
  
  	/* Disable certain options */
  	if (!Server.IsSinglePlayer) Menu_Remove(s, 0);
@@ -283,16 +404,26 @@ index c9a2d294c..399c5bf80 100644
  
  void MiscOptionsScreen_Show(void) {
 diff --git a/src/Menus.c b/src/Menus.c
-index eca96b04f..8d878e68e 100644
+index eca96b04f..a68a85310 100644
 --- a/src/Menus.c
 +++ b/src/Menus.c
-@@ -512,7 +512,996 @@ static void PauseScreenBase_AddWidgets(struct PauseScreen* s, int width) {
+@@ -512,7 +512,1083 @@ static void PauseScreenBase_AddWidgets(struct PauseScreen* s, int width) {
  /*########################################################################################################################*
  *-------------------------------------------------------PauseScreen-------------------------------------------------------*
  *#########################################################################################################################*/
 +#ifdef CC_TILE_ROLL
 +#ifdef CC_TILE_TOGETHER
++#ifdef CC_TILE_PET
++static struct Widget* pause_widgets[1 + 6 + 2 + 2 + 1 + 1];
++/* Dango Blocks tile (DG81): "Pet: on" / "Pet: off", under the "New world..." row; in a room beside Build together's button */
++static struct ButtonWidget pause_pet;
++static cc_bool pause_hasPet;
++extern int  Tile_PetHas(void);
++extern int  Tile_PetIsOn(void);
++extern void Tile_PetSwitch(void);
++#else
 +static struct Widget* pause_widgets[1 + 6 + 2 + 2 + 1];
++#endif
 +static struct ButtonWidget pause_together;   /* Mandala Blocks tile, building together (MT2): the wide button under the new row */
 +static cc_bool pause_hasTogether;
 +#else
@@ -738,6 +869,49 @@ index eca96b04f..8d878e68e 100644
 +/* ---- View from above (round 2; owner, Dec 8): the world the player is in, with their building, turning from above;
 +   "Walk in" (or Escape) puts them back where they stood: the game only changes the camera, never the player ---- */
 +extern void Tile_OverviewSet(cc_bool on);
++#ifdef CC_TILE_DANGO
++/* Dango Blocks tile (DG61): while Walk in glides down, this holds the mouse and the keys (nothing to see). A click, Escape,
++   Enter, Space or a controller's button goes straight to the ground. */
++extern void    Tile_OverviewGlide(void);
++extern cc_bool Tile_GlideTick(void);
++extern void    Tile_GlideSkip(void);
++static struct GlideScreen { Screen_Body } GlideScreen;
++static struct Widget* glide_widgets[1];
++static void GlideScreen_Init(void* screen) {
++	struct GlideScreen* s = (struct GlideScreen*)screen;
++	s->widgets = glide_widgets; s->numWidgets = 0; s->maxWidgets = 0; s->maxVertices = 4; s->selectedI = -1;
++}
++static void GlideScreen_Update(void* screen, float delta) {
++	if (!Tile_GlideTick()) return;
++	Gui_Remove((struct Screen*)&GlideScreen);
++	Tile_OverviewSet(false);
++}
++static void GlideScreen_Render(void* screen, float delta) { }
++static void GlideScreen_Plain(void* screen) { }
++static int GlideScreen_KeyDown(void* screen, int key, struct InputDevice* device) {
++	if (key == device->escapeButton || key == device->enterButton1 || key == device->enterButton2 || key == CCKEY_SPACE) Tile_GlideSkip();
++	return true;
++}
++static int GlideScreen_PointerDown(void* screen, int id, int x, int y) { Tile_GlideSkip(); return TOUCH_TYPE_GUI; }
++static int GlideScreen_PointerMove(void* screen, int id, int x, int y) { return true; }
++static int GlideScreen_PadAxis(void* screen, struct PadAxisUpdate* upd) { return true; }
++static const struct ScreenVTABLE GlideScreen_VTABLE = {
++	GlideScreen_Init,        GlideScreen_Update, Screen_NullFunc,
++	GlideScreen_Render,      GlideScreen_Plain,
++	GlideScreen_KeyDown,     Screen_InputUp,     Screen_TKeyPress, Screen_TText,
++	GlideScreen_PointerDown, Screen_PointerUp,   GlideScreen_PointerMove, Screen_TMouseScroll,
++	GlideScreen_Plain,       GlideScreen_Plain,  GlideScreen_Plain,
++	GlideScreen_PadAxis
++};
++void GlideScreen_Show(void) {
++	struct GlideScreen* s = &GlideScreen;
++	s->grabsInput = true;
++	s->closable   = false;
++	s->VTABLE     = &GlideScreen_VTABLE;
++	Gui_Add((struct Screen*)s, GUI_PRIORITY_MENU);
++}
++void GlideScreen_Close(void) { Gui_Remove((struct Screen*)&GlideScreen); }
++#endif
 +static struct AboveScreen {
 +	Screen_Body
 +	struct TextWidget name;
@@ -745,8 +919,12 @@ index eca96b04f..8d878e68e 100644
 +} AboveScreen;
 +static struct Widget* above_widgets[2];
 +static void Above_Walk(void* a, void* b) {
++#ifdef CC_TILE_DANGO
++	Tile_OverviewGlide();   /* its screen takes this one's place */
++#else
 +	Gui_Remove((struct Screen*)&AboveScreen);
 +	Tile_OverviewSet(false);
++#endif
 +}
 +static void AboveScreen_ContextRecreated(void* screen) {
 +	struct AboveScreen* s = (struct AboveScreen*)screen;
@@ -816,6 +994,9 @@ index eca96b04f..8d878e68e 100644
 +int Tile_RollScreenOpen(void) {
 +	int i;
 +	for (i = 0; i < Gui.ScreensCount; i++) {
++#ifdef CC_TILE_DANGO
++		if (Gui_Screens[i] == (struct Screen*)&GlideScreen)     return 5;
++#endif
 +		if (Gui_Screens[i] == (struct Screen*)&RollStartScreen) return 1;
 +		if (Gui_Screens[i] == (struct Screen*)&NewWorldScreen)  return NewWorldScreen.typing ? 3 : 2;
 +		if (Gui_Screens[i] == (struct Screen*)&AboveScreen)     return 4;
@@ -836,12 +1017,38 @@ index eca96b04f..8d878e68e 100644
 +}
 +#endif
 +
++#ifdef CC_TILE_PET
++static void Pause_PetText(struct FontDesc* font) { ButtonWidget_SetConst(&pause_pet, Tile_PetIsOn() ? "Pet: on" : "Pet: off", font); }
++static void Pause_Pet(void* screen, void* b) {
++	struct FontDesc titleFont;
++	Tile_PetSwitch();
++	Gui_MakeTitleFont(&titleFont);
++	Pause_PetText(&titleFont);
++	Font_Free(&titleFont);
++	((struct Screen*)screen)->dirty = true;
++}
++#endif
++
 +#ifdef CC_TILE_ABOUT
 +/*########################################################################################################################*
 +*-------------------------------------------------------AboutScreen-------------------------------------------------------*
 +*#########################################################################################################################*/
 +/* Thunderbird Blocks tile: credits and licences, opened from the pause menu. Not part of upstream ClassiCube. */
 +#ifdef CC_TILE_ROLL
++#ifdef CC_TILE_DANGO
++/* Dango Blocks tile (stage 3's words; to be made final when it is published) */
++#define ABOUT_TITLE "Dango Blocks"
++static const char* const about_lines[] = {
++	"Built on ClassiCube by UnknownShadow200 and contributors",
++	"(BSD 3-clause licence); an independent project, not",
++	"affiliated with or endorsed by ClassiCube.",
++	"Art and music by Thunderbird Caf\x82, CC0.",
++	"The pet is your own Atmochi, and the framed picture its room:",
++	"both are Atmochi's art, by Ari Gonzalez. Hatch one at atmochi.pet.",
++	"The furniture is our own, drawn after the rooms there.",
++	"Licences: LICENSE-ClassiCube.txt, ART-LICENSE.txt"
++};
++#else
 +/* Mandala Blocks tile (stage 3's words, made final at stage 5, Dec 9) */
 +#define ABOUT_TITLE "Mandala Blocks"
 +static const char* const about_lines[] = {
@@ -854,6 +1061,7 @@ index eca96b04f..8d878e68e 100644
 +	"rose windows, star forts. It claims to be none of them.",
 +	"Licences: LICENSE-ClassiCube.txt, ART-LICENSE.txt"
 +};
++#endif
 +#else
 +static const char* const about_lines[] = {
 +	"Built on ClassiCube by UnknownShadow200",
@@ -1283,7 +1491,7 @@ index eca96b04f..8d878e68e 100644
  
  static void PauseScreen_CheckHacksAllowed(void* screen) {
  	struct PauseScreen* s = (struct PauseScreen*)screen;
-@@ -528,13 +1517,131 @@ static void PauseScreen_ContextRecreated(void* screen) {
+@@ -528,13 +1604,155 @@ static void PauseScreen_ContextRecreated(void* screen) {
  	struct FontDesc titleFont;
  	PauseScreenBase_ContextRecreated(s, &titleFont);
  
@@ -1293,6 +1501,9 @@ index eca96b04f..8d878e68e 100644
 +#ifdef CC_TILE_ROLL
 +	ButtonWidget_SetConst(&pause_newWorld, "New world...", &titleFont);
 +	ButtonWidget_SetConst(&pause_above, "View from above...", &titleFont);
++#ifdef CC_TILE_PET
++	if (pause_hasPet) Pause_PetText(&titleFont);
++#endif
 +#endif
 +#else
  	ButtonWidget_SetConst(&s->quit, "Quit game", &titleFont);
@@ -1311,6 +1522,27 @@ index eca96b04f..8d878e68e 100644
  
  static void PauseScreen_Layout(void* screen) {
  	struct PauseScreen* s = (struct PauseScreen*)screen;
++#ifdef CC_TILE_PET
++	/* Dango Blocks tile: five rows: the six, "New world..." and "View from above...", then the pet's switch (in a room, Build
++	   together's button beside it). In a narrow, tall box the six in one column first, as Mandala Blocks. */
++	if (pause_hasPet) {
++		float w = Window_Main.Width / DisplayInfo.ScaleX, h = Window_Main.Height / DisplayInfo.ScaleY;
++		cc_bool tall = w < 660 && h >= 440;
++		int i, step = tall ? 41 : h < 440 ? 45 : 50, rows = tall ? 8 : 5, top = tall ? -158 : -(5 * step) / 2, last = top + (rows - 1) * step;
++		for (i = 0; i < s->descsCount; i++) {
++			if (tall) Widget_SetLocation(&s->btns[i], ANCHOR_CENTRE, ANCHOR_CENTRE, 0, top + i * step);
++			else      Widget_SetLocation(&s->btns[i], ANCHOR_CENTRE, ANCHOR_CENTRE, s->descs[i].x, top + ((s->descs[i].y + 50) / 50) * step);
++		}
++		Widget_SetLocation(&pause_newWorld, ANCHOR_CENTRE, ANCHOR_CENTRE, -160, last - step);
++		Widget_SetLocation(&pause_above,    ANCHOR_CENTRE, ANCHOR_CENTRE,  160, last - step);
++		if (pause_hasTogether) Widget_SetLocation(&pause_together, ANCHOR_CENTRE, ANCHOR_CENTRE, -160, last);
++		Widget_SetLocation(&pause_pet, ANCHOR_CENTRE, ANCHOR_CENTRE, pause_hasTogether ? 160 : 0, last);
++		Menu_LayoutBack(&s->back);
++		Widget_SetLocation(&s->quit,  ANCHOR_MAX, tall ? ANCHOR_MIN : ANCHOR_MAX, 5, 5);
++		Widget_SetLocation(&s->title, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, top - 43);
++		return;
++	}
++#endif
 +#ifdef CC_TILE_ABOUT
 +	/* Thunderbird Blocks tile: in a narrow, tall box (e.g. a portrait post) use one column */
 +	/* (measured in the units the menus are laid out in: canvas pixels over the screen's density) */
@@ -1415,7 +1647,7 @@ index eca96b04f..8d878e68e 100644
  	Menu_LayoutButtons(s->btns, s->descs, s->descsCount);
  	Menu_LayoutBack(&s->back);
  	Widget_SetLocation(&s->quit,  ANCHOR_MAX,    ANCHOR_MAX,    5,    5);
-@@ -561,7 +1668,60 @@ static void PauseScreen_Init(void* screen) {
+@@ -561,7 +1779,74 @@ static void PauseScreen_Init(void* screen) {
  	s->descs      = descs;
  	s->descsCount = Array_Elems(descs);
  	PauseScreenBase_AddWidgets(s, 300);
@@ -1443,9 +1675,23 @@ index eca96b04f..8d878e68e 100644
 +		String_InitArray(str, raw);
 +		pause_hasTogether = Tile_TogetherLabel(&str) > 0;
 +	}
++#ifdef CC_TILE_PET
++	pause_hasPet = Tile_PetHas() != 0;
++	if (pause_hasPet) {
++		int i, n;
++		ButtonWidget_Add(s, &pause_pet, 300, Pause_Pet);
++		n = s->numWidgets;
++		for (i = n - 1; i > 1 + s->descsCount + 2; i--) s->widgets[i] = s->widgets[i - 1];
++		s->widgets[1 + s->descsCount + 2] = (struct Widget*)&pause_pet;
++	}
++#endif
 +	if (pause_hasTogether) {
 +		int i, n;
++#ifdef CC_TILE_PET
++		ButtonWidget_Add(s, &pause_together, pause_hasPet ? 300 : 400, Pause_Together);
++#else
 +		ButtonWidget_Add(s, &pause_together, 400, Pause_Together);
++#endif
 +		n = s->numWidgets;
 +		for (i = n - 1; i > 1 + s->descsCount + 2; i--) s->widgets[i] = s->widgets[i - 1];
 +		s->widgets[1 + s->descsCount + 2] = (struct Widget*)&pause_together;
@@ -1476,7 +1722,7 @@ index eca96b04f..8d878e68e 100644
  	s->maxVertices = Screen_CalcDefaultMaxVertices(s);
  
  	if (Server.IsSinglePlayer) return;
-@@ -569,6 +1729,21 @@ static void PauseScreen_Init(void* screen) {
+@@ -569,6 +1854,27 @@ static void PauseScreen_Init(void* screen) {
  	s->btns[4].flags = WIDGET_FLAG_DISABLED;
  }
  
@@ -1487,10 +1733,16 @@ index eca96b04f..8d878e68e 100644
 +	int hor, ver;
 +	Input_CalcDelta(key, device, &hor, &ver);
 +	if (!ver && Roll_PairStep((struct Screen*)screen, hor, (struct Widget*)&pause_newWorld, (struct Widget*)&pause_above)) return true;
++#ifdef CC_TILE_PET
++	if (!ver && pause_hasPet && pause_hasTogether && Roll_PairStep((struct Screen*)screen, hor, (struct Widget*)&pause_together, (struct Widget*)&pause_pet)) return true;
++#endif
 +	return Menu_InputDown(screen, key, device);
 +}
 +static int PauseScreen_PadAxis(void* screen, struct PadAxisUpdate* upd) {
 +	if (upd->xSteps && !upd->ySteps && Roll_PairStep((struct Screen*)screen, upd->xSteps, (struct Widget*)&pause_newWorld, (struct Widget*)&pause_above)) return true;
++#ifdef CC_TILE_PET
++	if (upd->xSteps && !upd->ySteps && pause_hasPet && pause_hasTogether && Roll_PairStep((struct Screen*)screen, upd->xSteps, (struct Widget*)&pause_together, (struct Widget*)&pause_pet)) return true;
++#endif
 +	return Menu_PadAxis(screen, upd);
 +}
 +#endif
@@ -1498,7 +1750,7 @@ index eca96b04f..8d878e68e 100644
  static void PauseScreen_Free(void* screen) {
  	Event_Unregister_(&UserEvents.HackPermsChanged, screen, PauseScreen_CheckHacksAllowed);
  }
-@@ -576,10 +1751,18 @@ static void PauseScreen_Free(void* screen) {
+@@ -576,10 +1882,18 @@ static void PauseScreen_Free(void* screen) {
  static const struct ScreenVTABLE PauseScreen_VTABLE = {
  	PauseScreen_Init,   Screen_NullUpdate, PauseScreen_Free, 
  	MenuScreen_Render2, Screen_BuildMesh,
@@ -1517,7 +1769,7 @@ index eca96b04f..8d878e68e 100644
  };
  void PauseScreen_Show(void) {
  	struct PauseScreen* s = &PauseScreen;
-@@ -1326,13 +2509,24 @@ void ClassicGenScreen_Show(void) {
+@@ -1326,13 +2640,24 @@ void ClassicGenScreen_Show(void) {
  /*########################################################################################################################*
  *----------------------------------------------------SaveLevelScreen------------------------------------------------------*
  *#########################################################################################################################*/
@@ -1542,7 +1794,7 @@ index eca96b04f..8d878e68e 100644
  } SaveLevelScreen;
  
  static void SaveLevelScreen_UpdateSave(struct SaveLevelScreen* s) {
-@@ -1387,6 +2581,41 @@ static cc_result DoSaveMap(const cc_string* path, struct GZipState* state) {
+@@ -1387,6 +2712,41 @@ static cc_result DoSaveMap(const cc_string* path, struct GZipState* state) {
  	return 0;
  }
  
@@ -1584,7 +1836,7 @@ index eca96b04f..8d878e68e 100644
  static cc_result SaveLevelScreen_SaveMap(const cc_string* path) {
  	struct GZipState* state;
  	cc_result res;
-@@ -1432,13 +2661,21 @@ static void SaveLevelScreen_Save(void* screen, void* widget) {
+@@ -1432,13 +2792,21 @@ static void SaveLevelScreen_Save(void* screen, void* widget) {
  	if ((res = SaveLevelScreen_SaveMap(&path))) return;
  
  	Chat_Add1("&eSaved map to: %s", &path);
@@ -1606,7 +1858,7 @@ index eca96b04f..8d878e68e 100644
  		CPE_SendNotifyAction(NOTIFY_ACTION_LEVEL_SAVED, 0);
  	}
  }
-@@ -1513,6 +2750,11 @@ static void SaveLevelScreen_ContextRecreated(void* screen) {
+@@ -1513,6 +2881,11 @@ static void SaveLevelScreen_ContextRecreated(void* screen) {
  #else
  	ButtonWidget_SetConst(&s->file,   "Save file...", &s->titleFont);
  #endif
@@ -1618,7 +1870,7 @@ index eca96b04f..8d878e68e 100644
  }
  
  static void SaveLevelScreen_Update(void* screen, float delta) {
-@@ -1524,7 +2766,13 @@ static void SaveLevelScreen_Layout(void* screen) {
+@@ -1524,7 +2897,13 @@ static void SaveLevelScreen_Layout(void* screen) {
  	struct SaveLevelScreen* s = (struct SaveLevelScreen*)screen;
  	Widget_SetLocation(&s->input, ANCHOR_CENTRE, ANCHOR_CENTRE, 0, -30);
  	Widget_SetLocation(&s->save,  ANCHOR_CENTRE, ANCHOR_CENTRE, 0,  20);
@@ -1632,7 +1884,7 @@ index eca96b04f..8d878e68e 100644
  
  	Widget_SetLocation(&s->file, ANCHOR_CENTRE, ANCHOR_MAX, 0, 70);
  	Menu_LayoutBack(&s->cancel);
-@@ -1547,6 +2795,10 @@ static void SaveLevelScreen_Init(void* screen) {
+@@ -1547,6 +2926,10 @@ static void SaveLevelScreen_Init(void* screen) {
  	Menu_SelectWidget((struct Screen*)s, 3); /* s->input */
  
  	TextWidget_Add(s, &s->desc);
@@ -1643,7 +1895,7 @@ index eca96b04f..8d878e68e 100644
  	s->input.onscreenPlaceholder = "Map name";
  	s->input.base.OnTextChanged  = SaveLevelScreen_OnInputTextChanged;
  
-@@ -1582,6 +2834,9 @@ static void TexturePackScreen_EntryClick(void* screen, void* widget) {
+@@ -1582,6 +2965,9 @@ static void TexturePackScreen_EntryClick(void* screen, void* widget) {
  	TexturePack_SetDefault(&file);
  	TexturePack_Url.length = 0;
  	res = TexturePack_ExtractCurrent(true);
@@ -1653,7 +1905,7 @@ index eca96b04f..8d878e68e 100644
  
  	CPE_SendNotifyAction(NOTIFY_ACTION_TEXTURE_PACK_CHANGED, NOTIFY_ACTION_VALUE__TEXTURE_CHANGE_FROM_USER);
  
-@@ -1599,10 +2854,24 @@ static void TexturePackScreen_FilterFiles(const cc_string* path, void* obj, int
+@@ -1599,10 +2985,24 @@ static void TexturePackScreen_FilterFiles(const cc_string* path, void* obj, int
  		Directory_Enum(path, obj, TexturePackScreen_FilterFiles);
  	} else if (String_CaselessEnds(path, &zip)) {
  		Utils_UNSAFE_TrimFirstDirectory(&relPath);
@@ -1678,7 +1930,7 @@ index eca96b04f..8d878e68e 100644
  static void TexturePackScreen_LoadEntries(struct ListScreen* s) {
  	static const cc_string path = String_FromConst("texpacks");
  	Directory_Enum(&path, &s->entries, TexturePackScreen_FilterFiles);
-@@ -1616,6 +2885,9 @@ static void TexturePackScreen_UploadCallback(const cc_string* path) {
+@@ -1616,6 +3016,9 @@ static void TexturePackScreen_UploadCallback(const cc_string* path) {
  
  	ListScreen_Reload(&ListScreen);
  	TexturePack_SetDefault(&relPath);
@@ -1688,7 +1940,7 @@ index eca96b04f..8d878e68e 100644
  #else
  	String_Copy(&TexturePack_Path, path);
  #endif
-@@ -1650,6 +2922,9 @@ void TexturePackScreen_Show(void) {
+@@ -1650,6 +3053,9 @@ void TexturePackScreen_Show(void) {
  	s->EntryClick  = TexturePackScreen_EntryClick;
  	s->DoneClick   = Menu_SwitchPause;
  	s->UpdateEntry = ListScreen_UpdateEntry;
@@ -1902,12 +2154,672 @@ index eeb7d0570..d0170a6ba 100644
  	s->thumbstick.yOffset += height;
  	s->thumbstick.scale = scale;
  	Widget_Layout(&s->thumbstick);
+diff --git a/src/webclient/Tile_Pet.c b/src/webclient/Tile_Pet.c
+new file mode 100644
+index 000000000..f47030477
+--- /dev/null
++++ b/src/webclient/Tile_Pet.c
+@@ -0,0 +1,654 @@
++/* Dango Blocks tile: the pet (CC_TILE_PET). Your Atmochi pet keeps you company: a flat picture standing in the world, its
++   own sprite sheet, always turned to face you, with a small calm life of its own (claude/dango-blocks-plan.md, DG2 to DG7,
++   DG26, DG33, DG36, DG37, DG86). The walking is the approved mockups' (docs/mockups/dango-pet-r3.html, "Calm", and
++   dango-house-r1.html, its way through the door), taught to read real blocks. Also here, because it is drawn the same way:
++   the framed picture on the house's back wall (DG23). The page hands over the pictures (Module.tilePet in tile-host.js);
++   nothing here is saved into the world, and nobody else sees it. Not part of upstream ClassiCube. */
++#ifdef __EMSCRIPTEN__
++#include "../Core.h"
++#ifdef CC_TILE_PET
++#include "../Bitmap.h"
++#include "../Block.h"
++#include "../Camera.h"
++#include "../Entity.h"
++#include "../Event.h"
++#include "../ExtMath.h"
++#include "../Funcs.h"
++#include "../Game.h"
++#include "../Graphics.h"
++#include "../Gui.h"
++#include "../Input.h"
++#include "../Lighting.h"
++#include "../Picking.h"
++#include "../Platform.h"
++#include "../Vectors.h"
++#include "../Window.h"
++#include "../World.h"
++#include <emscripten/emscripten.h>
++#include <stdlib.h>
++
++#define PET_STEP   (1.0f / 120.0f)
++#define PET_PX     (1.0f / 16.0f)   /* one picture pixel is one block pixel (DG33) */
++#define PET_DIST   4.5f             /* how far off it keeps outdoors (DG37) ... */
++#define PET_NEAR   2.7f             /* ... and indoors */
++#define PET_LOST   10.0f            /* this far behind, it pops back beside you (DG3) */
++#define PET_UP     1.05f            /* it hops one block up ... */
++#define PET_DOWN   3.05f            /* ... and drops three */
++#define PET_TALL   0.8f
++#define PET_REACH  8.0f             /* how far off you can pat it */
++#define TWO_PI     6.2831853f
++
++struct You { float x, y, z, vx, vz, yaw, head, still; cc_bool wet, inside; };
++static struct You you, real;        /* `you`: whom it keeps company (while you fly or dive, where you left it: DG26) */
++enum { PET_REST, PET_GO, PET_TRAVEL };
++static struct Pet {
++	float x, y, z, stand, vx, vz, vy, head, phase, s, sv, wait, tx, tz, slot, ax, az, way, gaze, hello, pop, gone;
++	int mode, row, col;
++	cc_bool air, wet, inside;
++} pet;
++static cc_bool petHas, petOn = true, petPlaced, youAway;
++static int petW = 14, petH = 13;    /* the pet's picture inside a frame, in pixels (the page crops the sheet) */
++static float petEvery = 0.2f;       /* one column's time: the sheet's own animationSpeed */
++static float petAcc, awayT, noWayT, wadeT, routeT, trapT; static cc_bool noWay, routeHas; static float routeX, routeZ;
++static double petClock;
++static RNGState petRnd;
++static cc_bool petHeld;             /* a press that patted it: breaks nothing until it is let go */
++
++static float rnd(float a, float b) { return a + Random_Float(&petRnd) * (b - a); }
++static float chance(void)          { return Random_Float(&petRnd); }
++static float clampf(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
++static float wrapf(float a) { while (a > MATH_PI) a -= TWO_PI; while (a < -MATH_PI) a += TWO_PI; return a; }
++static float at2(float y, float x) { return Math_Atan2f(x, y); }
++static float hyp(float a, float b) { return Math_SqrtF(a * a + b * b); }
++static float decay(float k) { return 1.0f - (float)Math_Exp2(-k * 1.442695f); }   /* 1 - e^-k */
++
++/* ---------------------------------------------- the ground, as a pet sees it ---------------------------------------------- */
++static BlockID BlockAt(int x, int y, int z) { return World_Contains(x, y, z) ? World_GetBlock(x, y, z) : BLOCK_AIR; }
++static cc_bool Solid(int x, int y, int z) {
++	if (y < 0) return true;
++	return World_Contains(x, y, z) && Blocks.Collide[World_GetBlock(x, y, z)] == COLLIDE_SOLID;
++}
++static cc_bool Hot(BlockID b)    { return Blocks.ExtendedCollide[b] == COLLIDE_LAVA; }
++static cc_bool Watery(BlockID b) { return Blocks.Collide[b] == COLLIDE_LIQUID && !Hot(b); }
++
++/* where it would stand in a column, coming from height `from`: at most `up` above and `down` below. false: it can't go
++   there (a wall, furniture, a drop too deep, lava; water too, unless `wade`) */
++static cc_bool Floor(int x, int z, float from, float up, float down, cc_bool wade, float* out, cc_bool* wet) {
++	int y = Math_Floor(from + up);
++	if (wet) *wet = false;
++	if (!World_ContainsXZ(x, z)) return false;
++	if (y >= World.Height) y = World.Height - 1;
++	for (; y >= 0 && y + 1.0f >= from - down; y--) {
++		BlockID b = World_GetBlock(x, y, z);
++		cc_uint8 c = Blocks.Collide[b];
++		float t, full;
++		if (Watery(b)) {
++			if (!wade) return false;
++			t = y + 0.8f;
++			if (t > from + up) return false;
++			if (wet) *wet = true;
++			*out = t; return true;
++		}
++		if (Hot(b)) return false;
++		if (c != COLLIDE_SOLID) continue;
++		t = y + Blocks.MaxBB[b].y;
++		if (t > from + up) {
++			if (y + Blocks.MinBB[b].y >= from + PET_TALL) continue;   /* a roof above its head */
++			return false;
++		}
++		full = Blocks.MinBB[b].x == 0.0f && Blocks.MaxBB[b].x == 1.0f && Blocks.MinBB[b].z == 0.0f && Blocks.MaxBB[b].z == 1.0f;
++		if (!full && t > from + 0.05f && Blocks.MaxBB[b].y > 0.5625f) return false;   /* furniture: round it, not over it */
++		if (Solid(x, Math_Floor(t + 0.02f), z) && Math_Floor(t + 0.02f) > y) return false;   /* no room for it there */
++		if (t < from - down) return false;
++		*out = t; return true;
++	}
++	return false;
++}
++static cc_bool Wade(void) { return you.wet || pet.wet || wadeT > 0.0f; }
++static cc_bool WallAt(int x, int z, float y) { float t; return !Floor(x, z, y, PET_UP, PET_DOWN, Wade(), &t, NULL); }
++static cc_bool Blocked(float x, float z, float r, float y) {
++	int a, b;
++	for (a = Math_Floor(x - r); a <= Math_Floor(x + r); a++)
++	for (b = Math_Floor(z - r); b <= Math_Floor(z + r); b++) {
++		if (hyp(x - clampf(x, a, a + 1.0f), z - clampf(z, b, b + 1.0f)) < r && WallAt(a, b, y)) return true;
++	}
++	return false;
++}
++/* a straight walk from (ax, az) at height y to (bx, bz): nothing in the way, ending near height `end` */
++static cc_bool ClearWalk(float ax, float az, float y, float bx, float bz, float end, float r) {
++	float d = hyp(bx - ax, bz - az), t; int i, n = (int)(d / 0.25f) + 1;
++	if (d > 24.0f) return false;
++	for (i = 1; i < n; i++) {
++		float x = ax + (bx - ax) * i / n, z = az + (bz - az) * i / n;
++		if (Blocked(x, z, r, y)) return false;
++		if (Floor(Math_Floor(x), Math_Floor(z), y, PET_UP, PET_DOWN, Wade(), &t, NULL)) y = t;
++	}
++	return Math_AbsF(y - end) < 1.6f;
++}
++static cc_bool ClearToYou(void) { return ClearWalk(pet.x, pet.z, pet.stand, you.x, you.z, you.y, 0.28f); }
++/* the highest ground under its middle, so it never sinks into a step */
++static float Ground(float x, float z, float from, cc_bool* wet) {
++	float r = PET_PX * petW * 0.3f, h = -1000.0f, t; int i; cc_bool w;
++	static const float ox[5] = { 0, 1, -1, 0, 0 }, oz[5] = { 0, 0, 0, 1, -1 };
++	if (wet) *wet = false;
++	for (i = 0; i < 5; i++) {
++		if (!Floor(Math_Floor(x + ox[i] * r), Math_Floor(z + oz[i] * r), from, PET_UP, i ? 0.6f : 255.0f, true, &t, &w)) continue;
++		if (t > h) { h = t; if (wet) *wet = w; }
++	}
++	return h > -999.0f ? h : from;
++}
++/* under a real roof (not leaves)? Keeps it closer, and makes it use the door */
++static cc_bool Indoors(float x, float y, float z) {
++	int X = Math_Floor(x), Z = Math_Floor(z), Y = Math_Floor(y + 0.1f), i;
++	for (i = 1; i <= 6; i++) {
++		BlockID b = BlockAt(X, Y + i, Z);
++		if (Blocks.Collide[b] == COLLIDE_SOLID && Blocks.Draw[b] == DRAW_OPAQUE) return true;
++	}
++	return false;
++}
++static float Keep(void) { return you.inside ? PET_NEAR : PET_DIST; }
++
++/* pushed out of walls, as a ball of radius r */
++static void PushOut(float r) {
++	int n, x, z;
++	for (n = 0; n < 2; n++)
++	for (x = Math_Floor(pet.x - r); x <= Math_Floor(pet.x + r); x++)
++	for (z = Math_Floor(pet.z - r); z <= Math_Floor(pet.z + r); z++) {
++		float qx, qz, dx, dz, d;
++		if (!WallAt(x, z, pet.stand)) continue;
++		qx = clampf(pet.x, x, x + 1.0f); qz = clampf(pet.z, z, z + 1.0f);
++		dx = pet.x - qx; dz = pet.z - qz; d = hyp(dx, dz);
++		if (d >= r) continue;
++		if (d < 0.0001f) {   /* inside it: out by the nearest free side */
++			float best = 9.0f; int i, bi = -1;
++			float in[4]; static const int ex[4] = { -1, 1, 0, 0 }, ez[4] = { 0, 0, -1, 1 };
++			in[0] = pet.x - x; in[1] = x + 1 - pet.x; in[2] = pet.z - z; in[3] = z + 1 - pet.z;
++			for (i = 0; i < 4; i++) if (in[i] < best && !WallAt(x + ex[i], z + ez[i], pet.stand)) { best = in[i]; bi = i; }
++			if (bi >= 0) { pet.x += ex[bi] * (in[bi] + r); pet.z += ez[bi] * (in[bi] + r); }
++		} else { pet.x += dx / d * (r - d); pet.z += dz / d * (r - d); }
++	}
++}
++
++/* ---- the way round: spreads out one block at a time ---- */
++#define GRID 49
++#define HALF 24
++static short gDist[GRID * GRID]; static float gY[GRID * GRID]; static short gQueue[GRID * GRID];
++/* from (sx, sz) at height sy. back: walks that lead TO the start (it is you, and the pet must come to it). Returns how
++   many blocks were reached; stops early at (tx, tz) and says so through `found` */
++static int Spread(float sx, float sz, float sy, cc_bool back, float tx, float tz, float ty, int limit, cc_bool* found) {
++	int ox = Math_Floor(sx) - HALF, oz = Math_Floor(sz) - HALF, head = 0, tail = 0, i, d;
++	int gx = Math_Floor(tx) - ox, gz = Math_Floor(tz) - oz;
++	static const int dx[4] = { 1, -1, 0, 0 }, dz[4] = { 0, 0, 1, -1 };
++	cc_bool wade = Wade();
++	*found = false;
++	Mem_Set(gDist, 0xFF, sizeof(gDist));
++	i = HALF * GRID + HALF; gDist[i] = 0; gY[i] = sy; gQueue[tail++] = (short)i;
++	while (head < tail && tail < limit) {
++		int c = gQueue[head++], cx = c % GRID, cz = c / GRID; float y;
++		if (cx == gx && cz == gz && Math_AbsF(gY[c] - ty) < 1.6f) { *found = true; return tail; }
++		for (d = 0; d < 4; d++) {
++			int nx = cx + dx[d], nz = cz + dz[d], n = nz * GRID + nx;
++			if (nx < 0 || nz < 0 || nx >= GRID || nz >= GRID || gDist[n] >= 0) continue;
++			/* backwards, the level way first: a drop of up to three towards you is a rise of three from here, and a door's
++			   lintel would pass for one */
++			if (!Floor(ox + nx, oz + nz, gY[c], PET_UP, back ? PET_UP : PET_DOWN, wade, &y, NULL) &&
++				!(back && Floor(ox + nx, oz + nz, gY[c], PET_DOWN, PET_UP, wade, &y, NULL))) continue;
++			gDist[n] = gDist[c] + 1; gY[n] = y; gQueue[tail++] = (short)n;
++		}
++	}
++	return tail;
++}
++/* the next spot on the way to you: as far along it as it can walk straight */
++static cc_bool WayToYou(float* wx, float* wz) {
++	int ox = Math_Floor(you.x) - HALF, oz = Math_Floor(you.z) - HALF, x = Math_Floor(pet.x) - ox, z = Math_Floor(pet.z) - oz, n, d;
++	static const int dx[4] = { 1, -1, 0, 0 }, dz[4] = { 0, 0, 1, -1 };
++	cc_bool found, have = false;
++	Spread(you.x, you.z, you.y, true, pet.x, pet.z, pet.stand, GRID * GRID - 4, &found);
++	if (!found) return false;
++	*wx = you.x; *wz = you.z;
++	for (n = 0; n < 6; n++) {
++		int best = -1, bd = gDist[z * GRID + x]; float cx, cz;
++		for (d = 0; d < 4; d++) {
++			int a = x + dx[d], b = z + dz[d], i = b * GRID + a;
++			if (a < 0 || b < 0 || a >= GRID || b >= GRID || gDist[i] < 0 || gDist[i] >= bd) continue;
++			bd = gDist[i]; best = d;
++		}
++		if (best < 0) break;
++		x += dx[best]; z += dz[best]; cx = ox + x + 0.5f; cz = oz + z + 0.5f;
++		if (have && !ClearWalk(pet.x, pet.z, pet.stand, cx, cz, gY[z * GRID + x], 0.4f)) break;
++		*wx = cx; *wz = cz; have = true;
++	}
++	return true;
++}
++
++/* ---------------------------------------------- its small life (the mockup's Calm) ---------------------------------------------- */
++static void Hop(float up) { pet.vy = Math_SqrtF(2.0f * 22.0f * ((up > 0 ? up : 0) + 0.35f)); pet.air = true; }
++static float ToYou(void)  { return at2(-(you.x - pet.x), -(you.z - pet.z)); }
++/* how far off the middle of your view it is (0 while you are away: it isn't trying to be seen);
++   and two blocks below you is as good as out of view: a bank hides it */
++static float OffView(void) { return youAway || noWay ? 0.0f : you.y - pet.y > 1.5f && !pet.air ? 1.0f : Math_AbsF(wrapf(at2(you.x - pet.x, you.z - pet.z) - you.yaw)); }
++static void CalmLook(void) {
++	float d = ToYou(), q = chance();
++	pet.gaze = q < 0.2f ? d : q < 0.45f ? d + (chance() < 0.5f ? -1 : 1) * rnd(1.1f, 1.9f) : d + MATH_PI + rnd(-0.6f, 0.6f);
++	pet.wait = rnd(1.4f, 3.4f); pet.mode = PET_REST;
++}
++static void CalmAmble(void) {
++	cc_bool out = OffView() > 0.7f, alone = youAway || noWay; int i;
++	for (i = 0; i < 24; i++) {
++		float x, z, a, q, d, t;
++		if (out) { a = you.yaw + rnd(-0.6f, 0.6f); q = Keep() * rnd(0.75f, 1.15f); x = you.x - Math_SinF(a) * q; z = you.z - Math_CosF(a) * q; }
++		else {
++			a = rnd(0, TWO_PI); q = rnd(1.2f, 3.2f); x = pet.x + Math_CosF(a) * q; z = pet.z + Math_SinF(a) * q;
++			if (!alone && i < 18 && Math_AbsF(wrapf(at2(you.x - x, you.z - z) - you.yaw)) > 0.65f) continue;
++		}
++		d = hyp(x - you.x, z - you.z);
++		if (d > Keep() + 1.8f || (!alone && d < Keep() * 0.6f)) continue;
++		if (!Floor(Math_Floor(x), Math_Floor(z), pet.stand, 2.1f, PET_DOWN, Wade(), &t, NULL)) continue;
++		if (!alone && i < 20 && Math_AbsF(t - you.y) > 1.1f) continue;   /* on your level, if it can */
++		if (Blocked(x, z, 0.45f, t) || !ClearWalk(pet.x, pet.z, pet.stand, x, z, t, 0.28f)) continue;
++		if (you.inside && !Indoors(x, t, z)) continue;
++		pet.tx = x; pet.tz = z; pet.mode = PET_GO; pet.wait = out ? 9.0f : 4.5f; return;
++	}
++	CalmLook();
++}
++static cc_bool StepCalm(float dt, float far, float* wx, float* wz, float* look) {
++	cc_bool walking = you.still < 0.5f, clear = ClearToYou(); float went, v;
++	*wx = 0; *wz = 0;
++	/* the way you're going, smoothed over a second or so, so a glance or a quick turn changes nothing */
++	if (hyp(you.vx, you.vz) > 0.6f) pet.way += wrapf(you.head - pet.way) * decay(dt * 3);
++	went = hyp(you.x - pet.ax, you.z - pet.az);
++	if (pet.mode != PET_TRAVEL && !noWay && (far > Keep() + 2.5f || (walking && went > (you.inside ? 3.5f : 2.0f)) || !clear)) {
++		float side;
++		pet.mode = PET_TRAVEL; pet.way = you.head;
++		side = (pet.x - you.x) * Math_CosF(pet.way) - (pet.z - you.z) * Math_SinF(pet.way);
++		pet.slot = (side > 0 ? -1 : 1) * rnd(0.28f, 0.46f); routeT = 0;
++	}
++	if (pet.mode == PET_TRAVEL) {
++		float at = at2(you.x - pet.x, you.z - pet.z), e = wrapf(pet.way + pet.slot - at), other = wrapf(pet.way - pet.slot - at);
++		if (noWay) { CalmLook(); *look = pet.gaze; return true; }
++		if (Math_AbsF(other) < Math_AbsF(e) - 0.5f) { pet.slot = -pet.slot; e = other; }
++		if (!walking && far < Keep() + 1.5f && far > 1.2f && clear && you.inside == pet.inside) { pet.ax = you.x; pet.az = you.z; CalmLook(); }
++		else {
++			float ux = (pet.x - you.x) / far, uz = (pet.z - you.z) / far, round = clampf(e * 1.8f * far, -3.8f, 3.8f);
++			float want = Math_AbsF(e) > 1 ? min(Keep(), 3.0f) : Keep(), out = clampf((want - far) * 1.2f, -2, 2);
++			*wx = you.vx + ux * out + uz * round; *wz = you.vz + uz * out - ux * round;
++			v = hyp(*wx, *wz);
++			if (v > 6.5f) { *wx *= 6.5f / v; *wz *= 6.5f / v; }
++			if (v < 0.35f) { *wx = 0; *wz = 0; }
++		}
++		if (pet.mode == PET_TRAVEL && (!clear || you.inside != pet.inside)) {
++			routeT -= dt;
++			if (routeT <= 0) { routeHas = WayToYou(&routeX, &routeZ); routeT = 0.12f; }
++			if (routeHas) {
++				float d = hyp(routeX - pet.x, routeZ - pet.z); noWayT = 0;
++				if (d < 0.01f) d = 0.01f;
++				v = walking ? 5.0f : clampf(far * 1.3f, 2, 4);
++				*wx = (routeX - pet.x) / d * v; *wz = (routeZ - pet.z) / d * v;
++			} else noWayT += dt;
++		} else noWayT = 0;
++	} else if (pet.mode == PET_GO) {
++		float gx = pet.tx - pet.x, gz = pet.tz - pet.z, d = hyp(gx, gz);
++		pet.wait -= dt;
++		if (d < 0.15f || pet.wait < 0) CalmLook();
++		else {
++			v = OffView() > 0.7f ? 2.0f : 1.05f; *wx = gx / d * v; *wz = gz / d * v;
++			if (far < 2.4f && !you.inside && !youAway && !noWay) {
++				float nx = (pet.x - you.x) / far, nz = (pet.z - you.z) / far;
++				*wx += nx * (2.4f - far) * 4 - nz * 0.8f; *wz += nz * (2.4f - far) * 4 + nx * 0.8f;
++			}
++		}
++	} else {
++		*look = pet.gaze; pet.wait -= dt;
++		if (pet.wait < 0) { if (chance() < (OffView() > 0.7f ? 1.0f : 0.5f)) CalmAmble(); else CalmLook(); }
++		return true;
++	}
++	return false;
++}
++
++/* beside you: a spot you can see and it can stand on. false: nowhere (you are walled in yourself) */
++static cc_bool PopBeside(float yaw, float dist) {
++	static const float turn[8] = { 0.35f, -0.35f, 0.75f, -0.75f, 1.4f, -1.4f, 2.3f, 3.1f };
++	int i, k; float x, z, t; cc_bool w;
++	for (k = 0; k < 5; k++, dist *= k == 2 ? 1.6f : 0.62f) for (i = 0; i < 8; i++) {   /* on your level first, so it isn't behind a bank */
++		x = real.x - Math_SinF(yaw + turn[i]) * dist; z = real.z - Math_CosF(yaw + turn[i]) * dist;
++		if (!Floor(Math_Floor(x), Math_Floor(z), real.y, 2.1f, PET_DOWN, real.wet, &t, &w)) continue;
++		if (k < 2 && Math_AbsF(t - real.y) > 1.1f) continue;
++		wadeT = max(wadeT, real.wet ? 0.5f : 0.0f);
++		if (Blocked(x, z, 0.45f, t) || !ClearWalk(real.x, real.z, real.y, x, z, t, 0.28f)) continue;
++		if (real.inside != Indoors(x, t, z)) continue;
++		you = real; youAway = false;
++		pet.x = x; pet.z = z; pet.y = t; pet.stand = t; pet.wet = w; pet.vx = pet.vz = pet.vy = 0; pet.air = false;
++		pet.pop = 0; pet.gone = 0; pet.sv = 3; pet.mode = PET_REST; pet.wait = 1.2f;
++		pet.head = pet.gaze = ToYou(); pet.ax = you.x; pet.az = you.z; pet.way = you.head;
++		noWay = false; noWayT = 0; trapT = 0; routeT = 0; pet.inside = Indoors(x, t, z);
++		return true;
++	}
++	return false;
++}
++
++static void StepPet(float dt) {
++	float dx = you.x - pet.x, dz = you.z - pet.z, far = hyp(dx, dz), wx = 0, wz = 0, look = 0, v, a, g; cc_bool looks = false, wet;
++	if (far < 0.01f) far = 0.01f;
++	wadeT -= dt;
++	/* left behind (DG3), or no way to you on the level: it pops back beside you */
++	if (!youAway && far > PET_LOST) { pet.gone += dt; if (pet.gone > 0.7f) { if (PopBeside(real.yaw, 3.6f)) return; pet.gone = 0.2f; } }
++	else pet.gone = 0;
++	if (noWayT > 1.2f && !noWay) {
++		if (wadeT <= 0 && !Wade()) { wadeT = 4.0f; noWayT = 0.6f; }          /* across the water, then */
++		else if (Math_AbsF(you.y - pet.y) < 2.6f) { if (PopBeside(real.yaw, 3.0f)) return; noWayT = 0.6f; }
++		else { noWay = true; noWayT = 0; CalmLook(); }                       /* you are up a ladder: it waits at the foot */
++	}
++	if (noWay) {
++		noWayT += dt;
++		if (noWayT > 0.8f) { noWayT = 0; if (WayToYou(&routeX, &routeZ)) { noWay = false; routeT = 0; } }
++	}
++	/* walled in, or dug out from under (DG86): a place too small to live in, without you */
++	trapT += dt;
++	if (trapT > 1.5f) {
++		cc_bool found; int n;
++		trapT = 0;
++		n = Spread(pet.x, pet.z, pet.stand, false, real.x, real.z, real.y, 24, &found);
++		if (n < 14 && !found && !youAway) { if (PopBeside(real.yaw, 3.0f)) return; }
++	}
++
++	if (pet.gone == 0) looks = StepCalm(dt, far, &wx, &wz, &look); else { look = ToYou(); looks = true; }
++	a = decay(dt * 9); pet.vx += (wx - pet.vx) * a; pet.vz += (wz - pet.vz) * a;
++	pet.x = clampf(pet.x + pet.vx * dt, 0.5f, World.Width - 0.5f); pet.z = clampf(pet.z + pet.vz * dt, 0.5f, World.Length - 0.5f);
++	PushOut(PET_PX * 5);
++	{   /* never through you */
++		float ex = pet.x - real.x, ez = pet.z - real.z, d = hyp(ex, ez);
++		if (d < 0.01f) { d = 0.01f; ex = 0.01f; }
++		if (d < 0.95f && Math_AbsF(real.y - pet.y) < 1.8f) { pet.x += ex / d * (0.95f - d); pet.z += ez / d * (0.95f - d); PushOut(0.42f); }
++	}
++	pet.hello -= dt; if (pet.hello < 0) pet.hello = 0;
++	v = hyp(pet.vx, pet.vz);
++	if (pet.hello > 0 && v < 1.5f) { look = at2(-(real.x - pet.x), -(real.z - pet.z)); looks = true; }
++	if (!looks && v > 0.3f) { look = at2(-pet.vx, -pet.vz); looks = true; }
++	if (looks) pet.head += wrapf(look - pet.head) * decay(dt * (pet.hello == 0 ? 4 : 9));
++
++	/* the ground, and a little hop up or down each step */
++	g = Ground(pet.x, pet.z, pet.stand, &wet);
++	if (!pet.air) {
++		float la = 0.1f + v * 0.2f, ahead = v > 0.3f ? Ground(pet.x + pet.vx / v * la, pet.z + pet.vz / v * la, pet.stand, NULL) : g, top = max(g, ahead);
++		if (top > pet.y + 0.01f) Hop(top - pet.y); else if (g < pet.y - 0.01f) { pet.air = true; pet.vy = 2.2f; }
++		pet.wet = wet;
++	}
++	if (pet.air) {
++		pet.vy -= 22 * dt; pet.y += pet.vy * dt;
++		if (pet.vy <= 0 && pet.y <= g) {
++			pet.y = g; pet.stand = g; pet.wet = wet; pet.air = false;
++			pet.sv -= min(2.4f, 0.7f + Math_AbsF(pet.vy) * 0.18f); pet.vy = 0; pet.inside = Indoors(pet.x, pet.stand, pet.z);
++		}
++	} else { pet.stand = pet.y; pet.inside = Indoors(pet.x, pet.stand, pet.z); }
++	/* Atmochi's bob: columns 0, 1, 2, 1 at its own speed, a little quicker when it hurries */
++	if (v > 0.3f) { pet.phase += dt / (petEvery / clampf(v / 3, 1, 1.6f)); while (pet.phase >= 4) pet.phase -= 4; } else pet.phase = 1;
++	{ static const int cols[4] = { 0, 1, 2, 1 }; pet.col = pet.air ? 0 : cols[(int)pet.phase & 3]; }
++	/* our stretch: a soft spring pushed by the bob, hops and landings */
++	{
++		float want = pet.air ? clampf(Math_AbsF(pet.vy) * 0.018f, 0, 0.12f) : v > 0.3f ? Math_SinF(pet.phase * MATH_PI / 2) * 0.075f : Math_SinF((float)petClock / 0.62f) * 0.014f;
++		pet.sv += ((want - pet.s) * 170 - pet.sv * 17) * dt; pet.s = clampf(pet.s + pet.sv * dt, -0.24f, 0.2f);
++	}
++	pet.pop = min(1.0f, pet.pop + dt * 5);
++}
++
++/* ---- you ---- */
++static Vec3 lastPos; static cc_bool lastValid;
++static void ReadYou(float dt) {
++	struct LocalPlayer* p = Entities.CurPlayer; Vec3 at = p->Base.Position; float t, y; cc_bool wet = false, swim, high; int X, Z;
++	real.x = at.x; real.z = at.z; real.yaw = -p->Base.Yaw * MATH_DEG2RAD;
++	X = Math_Floor(at.x); Z = Math_Floor(at.z);
++	y = at.y; if (Floor(X, Z, at.y, 0.6f, 255.0f, true, &t, &wet)) y = t;
++	high = at.y - y > 1.5f && !wet;
++	swim = Watery(BlockAt(X, Math_Floor(at.y + 1.5f), Z)) && Watery(BlockAt(X, Math_Floor(at.y + 0.2f), Z));   /* your head is under */
++	real.y = y; real.wet = wet || Watery(BlockAt(X, Math_Floor(at.y + 0.1f), Z)); real.inside = Indoors(at.x, y, at.z);
++	if (lastValid && dt > 0) {
++		float vx = (at.x - lastPos.x) / dt, vz = (at.z - lastPos.z) / dt, a = decay(dt * 14);
++		if (hyp(at.x - lastPos.x, at.z - lastPos.z) > 6.0f || Math_AbsF(at.y - lastPos.y) > 12.0f) petPlaced = false;   /* moved in one go: a gateway, a respawn */
++		else { real.vx += (vx - real.vx) * a; real.vz += (vz - real.vz) * a; }
++	}
++	lastPos = at; lastValid = true;
++	if (hyp(real.vx, real.vz) > 0.6f) { real.still = 0; real.head = at2(-real.vx, -real.vz); } else real.still += dt;
++	/* flying or under water (DG26): it stays where you left it, pottering, and pops up beside you when you are back */
++	if (high || swim) { awayT = max(awayT, 0) + dt; if (awayT > 0.3f && !youAway) { youAway = true; you.vx = you.vz = 0; you.still = 9; pet.ax = you.x; pet.az = you.z; } }
++	else {
++		awayT = min(awayT, 0) - dt;
++		if (youAway && awayT < -0.25f) {
++			youAway = false; you = real; noWay = false;
++			if (hyp(real.x - pet.x, real.z - pet.z) > 6.0f || Math_AbsF(real.y - pet.y) > 4.0f) { if (!PopBeside(real.yaw, 3.6f)) pet.gone = 0.3f; }
++		}
++	}
++	if (!youAway) you = real;
++}
++
++/* ---------------------------------------------- pictures ---------------------------------------------- */
++#define ATLAS 128      /* the page's picture: the sheet's twelve frames, cropped, 24 apart; the heart at 80, 0; the shadow at 80, 24 */
++#define HEART_X 80
++#define SHADOW_Y 24
++#define FRAME_SIZE 256
++struct PetTex { BitmapCol* px; GfxResourceID id; int size; };
++static struct PetTex sheet, framed;
++static GfxResourceID petVb;
++static cc_bool frameOn; static Vec3 frameAt; static int frameCell[3];
++
++static void Tex_Set(struct PetTex* t, const void* rgba, int size) {
++	Gfx_DeleteTexture(&t->id);
++	if (!t->px) t->px = (BitmapCol*)malloc(size * size * 4);
++	if (!t->px) return;
++	t->size = size; Mem_Copy(t->px, rgba, size * size * 4);
++}
++static cc_bool Tex_Bind(struct PetTex* t) {
++	if (!t->px) return false;
++	if (!t->id) { struct Bitmap bmp; Bitmap_Init(bmp, t->size, t->size, t->px); t->id = Gfx_CreateTexture(&bmp, 0, false); }
++	if (!t->id) return false;
++	Gfx_BindTexture(t->id); return true;
++}
++static void Pet_ContextLost(void* obj) { Gfx_DeleteDynamicVb(&petVb); if (!Gfx.ManagedTextures) { Gfx_DeleteTexture(&sheet.id); Gfx_DeleteTexture(&framed.id); } }
++static struct VertexTextured verts[64]; static int vertCount;
++static void V(float x, float y, float z, float u, float v, PackedCol c) {
++	struct VertexTextured* p = &verts[vertCount++];
++	p->x = x; p->y = y; p->z = z; p->U = u; p->V = v; p->Col = c;
++}
++static void Flush(void) {
++	if (!vertCount) return;
++	if (!petVb) petVb = Gfx_CreateDynamicVb(VERTEX_FORMAT_TEXTURED, 64);
++	Gfx_SetVertexFormat(VERTEX_FORMAT_TEXTURED);
++	Gfx_SetDynamicVbData(petVb, verts, vertCount);
++	Gfx_DrawVb_IndexedTris(vertCount);
++	vertCount = 0;
++}
++/* the light where it stands, never quite dark */
++static PackedCol LightAt(float x, float y, float z, int least) {
++	int X = Math_Floor(x), Y = Math_Floor(y), Z = Math_Floor(z); PackedCol c = World_Contains(X, Y, Z) ? Lighting.Color(X, Y, Z) : Env.SunCol;
++	return PackedCol_Make(max(least, PackedCol_R(c)), max(least, PackedCol_G(c)), max(least, PackedCol_B(c)), 255);
++}
++static cc_bool PetShown(void) { return petHas && petOn && petPlaced && World.Loaded; }
++static float PetScale(void) { return (0.3f + 0.7f * pet.pop) * PET_PX; }
++static float PetBob(void)   { return pet.wet && !pet.air ? Math_SinF((float)petClock * 2.2f) * 0.045f - 0.03f : 0.0f; }
++
++static void DrawPet(void) {
++	Vec3 eye = Camera.CurrentPos; float cx = eye.x - pet.x, cz = eye.z - pet.z, l = hyp(cx, cz), hx, hz, front, right, ang, k, s, w, h, rx, rz, y, u, v, e = 0.02f / ATLAS;
++	static const float mid[4] = { 0, -MATH_PI / 2, MATH_PI / 2, MATH_PI };   /* down, left, right, up */
++	PackedCol c;
++	if (l < 0.01f) l = 0.01f;
++	hx = -Math_SinF(pet.head); hz = -Math_CosF(pet.head);
++	front = (hx * cx + hz * cz) / l; right = (hx * cz - hz * cx) / l; ang = at2(right, front);
++	if (Math_AbsF(wrapf(ang - mid[pet.row])) > MATH_PI / 4 + 0.2f) {
++		int r, b = 0;
++		for (r = 1; r < 4; r++) if (Math_AbsF(wrapf(ang - mid[r])) < Math_AbsF(wrapf(ang - mid[b]))) b = r;
++		pet.row = b;
++	}
++	if (!Tex_Bind(&sheet)) return;
++	s = pet.s; k = PetScale(); w = petW * k * (1 - s * 0.75f) / 2; h = petH * k * (1 + s); rx = cz / l * w; rz = -cx / l * w; y = pet.y + PetBob();
++	u = pet.col * 24.0f / ATLAS; v = pet.row * 24.0f / ATLAS;
++	c = LightAt(pet.x, pet.y + 0.3f, pet.z, 107);
++	V(pet.x - rx, y + h, pet.z - rz, u + e, v + e, c);
++	V(pet.x + rx, y + h, pet.z + rz, u + (float)petW / ATLAS - e, v + e, c);
++	V(pet.x + rx, y,     pet.z + rz, u + (float)petW / ATLAS - e, v + (float)petH / ATLAS - e, c);
++	V(pet.x - rx, y,     pet.z - rz, u + e, v + (float)petH / ATLAS - e, c);
++	Gfx_SetAlphaTest(true); Flush(); Gfx_SetAlphaTest(false);
++}
++/* its shadow, on the top of each block it falls on, so it goes down steps properly */
++static void DrawShadow(void) {
++	float up = pet.y - Ground(pet.x, pet.z, pet.stand, NULL), r = PET_PX * petW * 0.47f * (1 - clampf(up * 0.25f, 0, 0.4f)) * pet.pop, t; int x, z;
++	PackedCol c = PackedCol_Make(255, 255, 255, (int)(255 * (1 - clampf(up * 0.4f, 0, 0.6f))));
++	if (pet.wet || r < 0.05f) return;
++	for (x = Math_Floor(pet.x - r); x <= Math_Floor(pet.x + r); x++)
++	for (z = Math_Floor(pet.z - r); z <= Math_Floor(pet.z + r); z++) {
++		float x0 = max((float)x, pet.x - r), x1 = min(x + 1.0f, pet.x + r), z0 = max((float)z, pet.z - r), z1 = min(z + 1.0f, pet.z + r);
++		#define SU(X) ((HEART_X + ((X) - pet.x + r) / (2 * r) * 24) / ATLAS)
++		#define SV(Z) ((SHADOW_Y + ((Z) - pet.z + r) / (2 * r) * 24) / ATLAS)
++		if (!Floor(x, z, pet.stand, 0.02f, PET_DOWN, false, &t, NULL) || vertCount > 56) continue;
++		t += 1 / 64.0f;
++		V(x0, t, z0, SU(x0), SV(z0), c); V(x1, t, z0, SU(x1), SV(z0), c); V(x1, t, z1, SU(x1), SV(z1), c); V(x0, t, z1, SU(x0), SV(z1), c);
++	}
++	Flush();
++}
++#define MAX_HEARTS 6
++static struct Heart { float t; cc_bool on; } hearts[MAX_HEARTS];
++static void DrawHearts(void) {
++	Vec3 eye = Camera.CurrentPos; float cx = eye.x - pet.x, cz = eye.z - pet.z, l = hyp(cx, cz); int i;
++	if (l < 0.01f) l = 0.01f;
++	for (i = 0; i < MAX_HEARTS; i++) {
++		float y, rx = cz / l * 0.18f, rz = -cx / l * 0.18f; PackedCol c;
++		if (!hearts[i].on) continue;
++		y = pet.y + PET_PX * petH + 0.1f + hearts[i].t * 0.55f; c = PackedCol_Make(255, 255, 255, (int)(255 * clampf((1.3f - hearts[i].t) * 2.5f, 0, 1)));
++		V(pet.x - rx, y + 0.32f, pet.z - rz, (float)HEART_X / ATLAS, 0, c); V(pet.x + rx, y + 0.32f, pet.z + rz, (HEART_X + 9.0f) / ATLAS, 0, c);
++		V(pet.x + rx, y, pet.z + rz, (HEART_X + 9.0f) / ATLAS, 8.0f / ATLAS, c);    V(pet.x - rx, y, pet.z - rz, (float)HEART_X / ATLAS, 8.0f / ATLAS, c);
++	}
++	Flush();
++}
++/* the framed picture (DG23): flat on the back wall, two blocks by one and a half, its frame painted round it by the page.
++   Only while the wall behind it stands and nothing is built in front */
++static cc_bool FrameShown(void) {
++	int x, y;
++	if (!frameOn || !framed.px || !World.Loaded) return false;
++	for (x = -1; x <= 1; x++) for (y = 0; y <= 1; y++) {
++		BlockID b = BlockAt(frameCell[0] + x, frameCell[1] + y, frameCell[2]);
++		if (Blocks.Collide[b] != COLLIDE_SOLID || Blocks.Draw[b] != DRAW_OPAQUE) return false;
++		if (Blocks.Draw[BlockAt(frameCell[0] + x, frameCell[1] + y, frameCell[2] + 1)] == DRAW_OPAQUE) return false;
++	}
++	return true;
++}
++static void DrawFrame(void) {
++	float x0 = frameAt.x - 1.07f, x1 = frameAt.x + 1.07f, y0 = frameAt.y - 0.82f, y1 = frameAt.y + 0.82f, z0 = frameAt.z, z1 = z0 + 0.08f, m = 2.5f / FRAME_SIZE; PackedCol c, d;
++	if (!FrameShown() || !Tex_Bind(&framed)) return;
++	c = LightAt(frameAt.x, frameAt.y, frameAt.z + 0.5f, 60); d = PackedCol_Scale(c, 0.8f);
++	V(x0, y1, z1, 0, 0, c); V(x1, y1, z1, 1, 0, c); V(x1, y0, z1, 1, 1, c); V(x0, y0, z1, 0, 1, c);
++	V(x0, y1, z0, m, m, d); V(x0, y1, z1, m, m, d); V(x0, y0, z1, m, m, d); V(x0, y0, z0, m, m, d);
++	V(x1, y1, z0, m, m, d); V(x1, y1, z1, m, m, d); V(x1, y0, z1, m, m, d); V(x1, y0, z0, m, m, d);
++	V(x0, y1, z0, m, m, c); V(x1, y1, z0, m, m, c); V(x1, y1, z1, m, m, c); V(x0, y1, z1, m, m, c);
++	V(x0, y0, z0, m, m, d); V(x1, y0, z0, m, m, d); V(x1, y0, z1, m, m, d); V(x0, y0, z1, m, m, d);
++	Flush();
++}
++
++/* ---------------------------------------------- the game's hooks ---------------------------------------------- */
++/* Game.c, once a frame, after the players are drawn: step it, then draw it */
++void Tile_PetRender(float delta) {
++	int i;
++	if (!World.Loaded || !World.Blocks) return;
++	DrawFrame();
++	if (!petHas || !petOn) { lastValid = false; petPlaced = false; return; }
++	if (delta > 0.1f) delta = 0.1f;
++	petClock += delta;
++	ReadYou(delta);
++	if (!petPlaced) {
++		you = real; youAway = false; awayT = 0; real.vx = real.vz = 0; real.still = 9; real.head = real.yaw; you = real;
++		petPlaced = PopBeside(real.yaw, 4.0f);
++		if (!petPlaced) return;
++	}
++	for (petAcc += delta; petAcc >= PET_STEP; petAcc -= PET_STEP) StepPet(PET_STEP);
++	for (i = 0; i < MAX_HEARTS; i++) if (hearts[i].on && (hearts[i].t += delta) > 1.3f) hearts[i].on = false;
++	DrawPet();
++}
++/* after the world itself: what is see-through */
++void Tile_PetRenderSoft(void) {
++	if (!PetShown() || !Tex_Bind(&sheet)) return;
++	Gfx_SetAlphaBlending(true); Gfx_SetDepthWrite(false);
++	DrawShadow(); DrawHearts();
++	Gfx_SetDepthWrite(true); Gfx_SetAlphaBlending(false);
++}
++static void Pat(void) {
++	int i;
++	pet.hello = 2.2f; if (!pet.air) Hop(0);
++	for (i = 0; i < MAX_HEARTS; i++) if (!hearts[i].on) { hearts[i].on = true; hearts[i].t = 0; break; }
++}
++/* does a look from your eyes along dir meet the pet before any block? */
++static cc_bool RayMeetsPet(Vec3 dir) {
++	Vec3 eye = Entity_GetEyePosition(&Entities.CurPlayer->Base); struct RayTracer t;
++	float cx = eye.x - pet.x, cz = eye.z - pet.z, l = hyp(cx, cz), along, x, y, z;
++	if (!PetShown() || l < 0.01f) return false;
++	along = -(dir.x * cx + dir.z * cz) / l;                 /* towards the picture's own plane */
++	if (along < 0.01f) return false;
++	along = l / along;
++	if (along > PET_REACH) return false;
++	x = eye.x + dir.x * along - pet.x; y = eye.y + dir.y * along - pet.y; z = eye.z + dir.z * along - pet.z;
++	if (Math_AbsF(x * cz - z * cx) / l > petW * PET_PX / 2 + 0.06f || y < -0.06f || y > petH * PET_PX + 0.1f) return false;
++	Picking_CalcPickedBlock(&eye, &dir, PET_REACH, &t);
++	if (t.valid) { float bx = t.intersect.x - eye.x, by = t.intersect.y - eye.y, bz = t.intersect.z - eye.z; if (Math_SqrtF(bx * bx + by * by + bz * bz) < along) return false; }
++	return true;
++}
++/* InputHandler.c, before a breaking click. fresh: a new press (false: the button still held). true: it was the pet's, and
++   the block behind is safe, for as long as the button stays down (DG86) */
++cc_bool Tile_PetClick(cc_bool fresh) {
++	struct Entity* e = &Entities.CurPlayer->Base; cc_bool meets;
++	if (fresh) petHeld = false;
++	if (petHeld) return true;
++	meets = RayMeetsPet(Vec3_GetDirVector(e->Yaw * MATH_DEG2RAD, e->Pitch * MATH_DEG2RAD));
++	if (meets && fresh) { petHeld = true; Pat(); }
++	return meets;
++}
++/* a quick tap on a phone: on the pet's picture, under the finger, it is always a pat */
++cc_bool Tile_PetTap(int px, int py) {
++	struct Entity* e = &Entities.CurPlayer->Base; float yaw = e->Yaw * MATH_DEG2RAD, pitch = e->Pitch * MATH_DEG2RAD, t = Math_SinF(Camera.Fov * MATH_DEG2RAD / 2) / Math_CosF(Camera.Fov * MATH_DEG2RAD / 2);
++	float a = (2.0f * px / Game.Width - 1) * t * Game.Width / Game.Height, b = (1 - 2.0f * py / Game.Height) * t, n;
++	Vec3 f = Vec3_GetDirVector(yaw, pitch), u = Vec3_GetDirVector(yaw, pitch - MATH_PI / 2), d;
++	d.x = f.x + u.x * b + Math_CosF(yaw) * a; d.y = f.y + u.y * b; d.z = f.z + u.z * b + Math_SinF(yaw) * a;
++	n = Math_SqrtF(d.x * d.x + d.y * d.y + d.z * d.z); d.x /= n; d.y /= n; d.z /= n;
++	if (!RayMeetsPet(d)) return false;
++	Pat(); return true;
++}
++
++/* ---- the page's side ---- */
++EM_JS(void, tile_js_pet_switched, (int on), { try { if (Module.tilePet && Module.tilePet.switched) Module.tilePet.switched(!!on); } catch (e) { } });
++int  Tile_PetHas(void) { return petHas; }
++int  Tile_PetIsOn(void) { return petOn; }
++EMSCRIPTEN_KEEPALIVE void Tile_PetSet(const void* rgba, int w, int h, int ms) {
++	if (!rgba) { petHas = false; return; }
++	Tex_Set(&sheet, rgba, ATLAS); petW = w; petH = h; petEvery = clampf(ms / 1000.0f, 0.05f, 1.0f); petHas = true; petPlaced = false;
++}
++EMSCRIPTEN_KEEPALIVE void Tile_PetShow(int on) { petOn = on != 0; petPlaced = false; }
++void Tile_PetSwitch(void) { Tile_PetShow(!petOn); tile_js_pet_switched(petOn); }
++/* the picture in its frame (256 x 256, null: none), and the middle block of the wall's lower row it hangs on */
++EMSCRIPTEN_KEEPALIVE void Tile_FrameSet(const void* rgba, int x, int y, int z) {
++	frameOn = rgba != NULL; if (!rgba) return;
++	Tex_Set(&framed, rgba, FRAME_SIZE);
++	frameCell[0] = x; frameCell[1] = y; frameCell[2] = z; frameAt.x = x + 0.5f; frameAt.y = y + 0.75f; frameAt.z = z + 1.0f;
++}
++/* you were put somewhere (Walk in): it starts afresh near you */
++void Tile_PetAgain(void) { petPlaced = false; lastValid = false; }
++static void Pet_MapLoaded(void* obj) { Tile_PetAgain(); Mem_Set(hearts, 0, sizeof(hearts)); }
++void Tile_PetInit(void) {
++	Random_SeedFromCurrentTime(&petRnd);
++	Event_Register_(&WorldEvents.MapLoaded, NULL, Pet_MapLoaded);
++	Event_Register_(&GfxEvents.ContextLost, NULL, Pet_ContextLost);
++}
++/* For the checks: where it is (0 to 2), is it shown (3), its state (4), is a heart up (5), are you away (6), which picture (7
++   row, 8 column), the framed picture showing (9), waiting below (10), on water (11), indoors (12), its heading in degrees as
++   the game counts (13); put it somewhere; how many blocks of your view it is off (14) */
++EMSCRIPTEN_KEEPALIVE float Tile_TestPet(int which) {
++	int i;
++	switch (which) {
++	case 0: return pet.x; case 1: return pet.y; case 2: return pet.z; case 3: return PetShown(); case 4: return (float)pet.mode;
++	case 5: for (i = 0; i < MAX_HEARTS; i++) { if (hearts[i].on) return 1; } return 0;
++	case 6: return youAway; case 7: return (float)pet.row; case 8: return (float)pet.col; case 9: return FrameShown();
++	case 10: return noWay; case 11: return pet.wet; case 12: return pet.inside; case 13: return Math_ClampAngle(-pet.head * MATH_RAD2DEG);
++	default: return Math_AbsF(wrapf(at2(real.x - pet.x, real.z - pet.z) - real.yaw));
++	}
++}
++EMSCRIPTEN_KEEPALIVE void Tile_TestPetAt(float x, float y, float z) {
++	pet.x = x; pet.y = y; pet.z = z; pet.stand = y; pet.vx = pet.vz = pet.vy = 0; pet.air = false; pet.mode = PET_REST; pet.wait = 30; pet.pop = 1; pet.gone = 0; trapT = 0; pet.ax = you.x; pet.az = you.z; pet.inside = Indoors(x, y, z);
++}
++/* walk the clock forward without drawing (a check needn't sit through minutes): you stand still */
++EMSCRIPTEN_KEEPALIVE void Tile_TestPetRun(float seconds) { if (!PetShown()) return; for (; seconds > 0; seconds -= PET_STEP) { petClock += PET_STEP; ReadYou(PET_STEP); if (!petPlaced) return; StepPet(PET_STEP); } }
++#endif
++#endif
 diff --git a/src/webclient/Tile_Web.c b/src/webclient/Tile_Web.c
 new file mode 100644
-index 000000000..5b9c15ce2
+index 000000000..7fe002431
 --- /dev/null
 +++ b/src/webclient/Tile_Web.c
-@@ -0,0 +1,1166 @@
+@@ -0,0 +1,1302 @@
 +/* Block sandbox tile: the C half of the "worlds as plain bytes" connection point.
 +   The page writes a world file into the in-memory filesystem, then calls this to load it.
 +   Not part of upstream ClassiCube. */
@@ -1963,8 +2875,18 @@ index 000000000..5b9c15ce2
 +
 +#define TILE_OPT_MUSIC "tile-music"
 +/* The choices on the Misc options screen, in the order a click cycles through them */
++#ifdef CC_TILE_DANGO
++/* Dango Blocks tile (DG49): three tunes, a kind each; "Little hops" unless chosen otherwise */
++const char* const Tile_MusicNames[] = { "Little hops", "Lullaby", "Tea room", "All three", "Off" };
++static const int tileMusicKinds[]   = { 1, 2, 4, 7, 0 };
++#define MUSIC_CHOICES 5
++#define MUSIC_LAST_KIND 4
++#else
 +const char* const Tile_MusicNames[] = { "Both", "Folk", "Ambient", "Off" };
 +static const int tileMusicKinds[]   = { 3, 1, 2, 0 };   /* bit 1: folk, bit 2: ambient */
++#define MUSIC_CHOICES 4
++#define MUSIC_LAST_KIND 2
++#endif
 +
 +enum { MUSIC_WAIT_CLICK, MUSIC_FIRST, MUSIC_PLAYING, MUSIC_GAP, MUSIC_OFF };
 +static int musicChoice, musicVolume, musicPhase, musicKind, musicLast = -1;
@@ -2000,7 +2922,7 @@ index 000000000..5b9c15ce2
 +static void Tile_MusicStart(int kinds) {
 +	int kind, i, n, count = 0, pick, picked = -1, pickedKind = 0;
 +	int all[64], allKind[64];
-+	for (kind = 1; kind <= 2; kind++) {
++	for (kind = 1; kind <= MUSIC_LAST_KIND; kind <<= 1) {
 +		if (!(kinds & kind)) continue;
 +		n = tile_js_music_count(kind);
 +		for (i = 0; i < n && count < 64; i++) { all[count] = kind * 100 + i; allKind[count] = kind; count++; }
@@ -2056,7 +2978,7 @@ index 000000000..5b9c15ce2
 +}
 +
 +void Tile_MusicInit(void) {
-+	musicChoice = Options_GetInt(TILE_OPT_MUSIC, 0, 3, 0);
++	musicChoice = Options_GetInt(TILE_OPT_MUSIC, 0, MUSIC_CHOICES - 1, 0);
 +	musicGapMin = Options_GetInt(OPT_MIN_MUSIC_DELAY, 0, 3600, 120);
 +	musicGapMax = Options_GetInt(OPT_MAX_MUSIC_DELAY, 0, 3600, 420);
 +	if (musicGapMax < musicGapMin) musicGapMax = musicGapMin;
@@ -2140,6 +3062,36 @@ index 000000000..5b9c15ce2
 +	Block_DefineCustom(b, true);
 +}
 +
++#ifdef CC_TILE_DANGO
++/* Dango Blocks tile: the house's walls, floors and furniture (the page's table, from the generator), defined in every
++   world, so people can furnish anywhere, and written into its file as any custom block. And what the block list leaves
++   out: the game's own flowers and mushrooms (DG66), and all but one of each piece that turns to face you as you place it. */
++EM_JS(int, tile_js_block, (int i, int* d, char* name), {
++	try {
++		var t = Module.tileBlocks; if (!t || i >= t.list.length) return 0;
++		HEAP32.set(t.list[i].data, d >> 2); stringToUTF8(t.list[i].name, name, 64); return 1;
++	} catch (e) { return 0; }
++});
++EM_JS(int, tile_js_unlisted, (int i), {
++	try { var t = Module.tileBlocks; return t && i < t.unlisted.length ? t.unlisted[i] : -1; } catch (e) { return -1; }
++});
++static void Tile_AddPageBlocks(void) {
++	int d[18], i; char name[64];
++	for (i = 0; tile_js_block(i, d, name); i++) {
++		BlockID b = (BlockID)d[0];
++		if (Block_IsCustomDefined(b)) continue;
++		Tile_DefineBlock(b, name, d[1], d[2], d + 3, d + 9, d + 12, (cc_uint8)d[15], d[16]);
++		Blocks.Collide[b]      = d[17] & 15;
++		Blocks.BlocksLight[b]  = (d[17] >> 4) & 1;
++		Blocks.SpriteOffset[b] = d[17] >> 5;
++		Block_DefineCustom(b, true);
++	}
++}
++static void Tile_TidyBlockList(void) {
++	int i, b;
++	for (i = 0; (b = tile_js_unlisted(i)) >= 0; i++) Inventory_Remove((BlockID)b);
++}
++#endif
 +static void Tile_AddOurBlocks(void* obj) {
 +	static const int texLight[6] = { TILE_TEX_LIGHT, TILE_TEX_LIGHT, TILE_TEX_LIGHT, TILE_TEX_LIGHT, TILE_TEX_LIGHT, TILE_TEX_LIGHT };
 +	static const int texNS[6] = { TILE_TEX_PANE_EDGE, TILE_TEX_PANE_EDGE, TILE_TEX_PANE, TILE_TEX_PANE, TILE_TEX_PANE_EDGE, TILE_TEX_PANE_EDGE };
@@ -2147,6 +3099,10 @@ index 000000000..5b9c15ce2
 +	static const int cubeMin[3] = { 0, 0, 0 }, cubeMax[3] = { 16, 16, 16 };
 +	static const int nsMin[3] = { 7, 0, 0 }, nsMax[3] = { 9, 16, 16 };
 +	static const int weMin[3] = { 0, 0, 7 }, weMax[3] = { 16, 16, 9 };
++#ifdef CC_TILE_DANGO
++	if (Server.IsSinglePlayer && Game_AllowCustomBlocks) Tile_AddPageBlocks();
++	Tile_TidyBlockList();
++#endif
 +	if (!Server.IsSinglePlayer || !Game_AllowCustomBlocks) return;
 +
 +	/* 0x80 | 14: modern brightness, "lava" (warm) light, level 14.  0x80 | 0x40 | 6: "lamp" (white) light, level 6. */
@@ -2593,8 +3549,13 @@ index 000000000..5b9c15ce2
 +#define ROLL_ZOOM_MIN    0.25f     /* the nearest: a quarter of the distance at which the whole world fits */
 +#define ROLL_ZOOM_MAX    1.5f      /* the furthest: half again beyond it, the world small on the ground round it */
 +#define ROLL_ZOOM_DEF    0.78f     /* at first: as stage 3's first preview framed it (owner, Dec 8: "looks good") */
++#ifdef CC_TILE_DANGO
++#define ROLL_IDLE_SECS   1.0       /* Dango Blocks tile (DG60): turning again about a second after letting go */
++#define ROLL_EASE_SECS   0.8f
++#else
 +#define ROLL_IDLE_SECS   4.0       /* after letting go, the turn waits this long ... */
 +#define ROLL_EASE_SECS   1.5f      /* ... then comes back to full speed over this long */
++#endif
 +#define ROLL_TRIGGER_ZOOM 0.9f     /* a held trigger: the distance changes by this much a second (as a power of 1 + it) */
 +static float  ovYaw, ovPitch = ROLL_PITCH_DEF, ovZoom = ROLL_ZOOM_DEF, ovSpin = 1.0f;
 +static double ovLast, ovIdleAt = -1000.0;
@@ -2637,11 +3598,34 @@ index 000000000..5b9c15ce2
 +	ovYaw += dt / ROLL_TURN_SECONDS * 360.0f * ovSpin * ovSpin;   /* eased: slow at first */
 +	if (ovYaw >= 360.0f) ovYaw -= 360.0f;
 +}
++#ifdef CC_TILE_DANGO
++/* Dango Blocks tile (DG61, DG80): Walk in is a glide, from wherever the view from above is down to the player's own eyes.
++   It curves so as to come in from behind and a little above them, looking the way they will be looking. */
++#define GLIDE_SECS 3.2f
++static cc_bool glOn; static float glT, glYaw, glPitch; static Vec3 glFrom; static int glFog;
++static float Glide_Ease(float t) { return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f); }
++static void Glide_Frame(Vec3* pos, Vec2* rot) {
++	struct Entity* e = &Entities.CurPlayer->Base;
++	Vec3 to = Entity_GetEyePosition(e), by; float s, a, b, c, yaw = e->Yaw * MATH_DEG2RAD, side = (float)max(World.Width, World.Length);
++	float dt = (float)(Game.Time - ovLast);
++	if (dt > 0.0f) { ovLast = Game.Time; glT += min(dt, 0.05f) / GLIDE_SECS; if (glT > 1.0f) glT = 1.0f; }
++	s = Glide_Ease(glT); a = (1 - s) * (1 - s); b = 2 * s * (1 - s); c = s * s;
++	by.x = to.x - Math_SinF(yaw) * side * 0.09f; by.z = to.z + Math_CosF(yaw) * side * 0.09f; by.y = to.y + side * 0.075f;
++	pos->x = glFrom.x * a + by.x * b + to.x * c;
++	pos->y = glFrom.y * a + by.y * b + to.y * c;
++	pos->z = glFrom.z * a + by.z * b + to.z * c;
++	rot->x = Math_LerpAngle(glYaw, e->Yaw, s) * MATH_DEG2RAD;
++	rot->y = Math_LerpAngle(glPitch, e->Pitch, s) * MATH_DEG2RAD;
++}
++#endif
 +static void Overview_Frame(Vec3* pos, Vec2* rot) {
 +	/* it aims at the ground (the edge's height: the plain round the world), so the ground's middle stays in the
 +	   middle at every tilt; a world without one (its edge out of range) at 40% of its height */
 +	float look = (Env.EdgeHeight > 0 && Env.EdgeHeight < World.Height) ? (float)Env.EdgeHeight : World.Height * 0.4f;
 +	float d, p, r, yaw;
++#ifdef CC_TILE_DANGO
++	if (glOn) { Glide_Frame(pos, rot); return; }
++#endif
 +	Overview_Advance();
 +	d    = Overview_Distance() * ovZoom; p = ovPitch * MATH_DEG2RAD;
 +	r    = d * Math_CosF(p);
@@ -2657,7 +3641,11 @@ index 000000000..5b9c15ce2
 +	struct Matrix lift;
 +	Gfx_CalcPerspectiveMatrix(proj, fovy, aspect, (float)(Game_ViewDistance > 600 ? Game_ViewDistance : 600));
 +	/* a lens shift: after the perspective, everything moves up the same amount, at every tilt and zoom */
++#ifdef CC_TILE_DANGO
++	Matrix_Translate(&lift, 0.0f, glOn ? ROLL_LIFT * (1.0f - Glide_Ease(glT)) : ROLL_LIFT, 0.0f);
++#else
 +	Matrix_Translate(&lift, 0.0f, ROLL_LIFT, 0.0f);
++#endif
 +	Matrix_Mul(proj, proj, &lift);
 +}
 +static void Overview_GetView(struct Matrix* mat) {
@@ -2683,6 +3671,9 @@ index 000000000..5b9c15ce2
 +
 +/* on: the view from above (the clouds lifted far out of sight, kept as they were for the world's own file) */
 +void Tile_OverviewSet(cc_bool on) {
++#ifdef CC_TILE_DANGO
++	glOn = false;
++#endif
 +	if (on == ovOn) return;
 +	ovOn = on;
 +	/* the camera that has the mouse lets go of it first (pointer lock, raw movement), the new one takes it */
@@ -2709,6 +3700,34 @@ index 000000000..5b9c15ce2
 +	Camera_UpdateProjection();
 +}
 +cc_bool Tile_OverviewOn(void) { return ovOn; }
++#ifdef CC_TILE_DANGO
++extern void GlideScreen_Show(void);   /* Menus.c: holds the mouse and keys while it glides */
++/* Walk in: glide down to where the player stands */
++void Tile_OverviewGlide(void) {
++	Vec3 pos; Vec2 rot;
++	if (!ovOn || glOn) return;
++	Overview_Frame(&pos, &rot);
++	glFrom = pos; glYaw = rot.x * MATH_RAD2DEG; glPitch = rot.y * MATH_RAD2DEG; glT = 0.0f; ovLast = Game.Time;
++	glFog = Game_UserViewDistance;
++	glOn = true;
++	GlideScreen_Show();
++}
++/* each frame: the clouds and the haze come back on the way down; the lens settles. true: arrived */
++cc_bool Tile_GlideTick(void) {
++	Vec3 pos; Vec2 rot;
++	if (!glOn) return true;
++	Overview_Frame(&pos, &rot);
++	if (Env.CloudsHeight != ovClouds && pos.y < ovClouds - 4) Env_SetCloudsHeight(ovClouds);
++	if (glT > 0.35f && Game_UserViewDistance != ovView) {   /* a few steps, so the haze closes in softly */
++		int want = glFog + (int)((ovView - glFog) * min(1.0f, (glT - 0.35f) / 0.5f));
++		want = want / 48 * 48; if (glT > 0.85f) want = ovView;
++		if (want != Game_UserViewDistance && want >= 16) { Game_UserViewDistance = want; Game_SetViewDistance(want); }
++	}
++	Camera_UpdateProjection();
++	return glT >= 1.0f;
++}
++void Tile_GlideSkip(void) { if (glOn && glT > 0.06f) glT = 1.0f; }
++#endif
 +/* the screens' grabbing (Menus.c): turn and tilt by degrees, zoom by a factor of the distance, held or let go */
 +void Tile_OverviewTurn(float dYaw, float dPitch) {
 +	ovYaw += dYaw;
@@ -2720,7 +3739,13 @@ index 000000000..5b9c15ce2
 +	ovIdleAt = Game.Time; ovSpin = 0.0f;
 +}
 +void Tile_OverviewZoom(float factor) { Overview_ZoomBy(factor); ovIdleAt = Game.Time; ovSpin = 0.0f; }
++#ifdef CC_TILE_DANGO
++/* Dango Blocks tile (DG60): letting go only counts when something was held. The start screen lets go of everything as it
++   opens, which Mandala Blocks takes for a drag just ended: its view waits four seconds before the first turn. */
++void Tile_OverviewHold(int on)       { cc_bool was = ovHolding != 0; ovHolding = on; if (on) ovSpin = 0.0f; else if (was) ovIdleAt = Game.Time; }
++#else
 +void Tile_OverviewHold(int on)       { ovHolding = on; if (on) ovSpin = 0.0f; else ovIdleAt = Game.Time; }
++#endif
 +
 +/* A world opening keeps the clouds lifted while the view from above shows (its own height is kept for later) */
 +static void Roll_MapLoaded(void* obj);
@@ -2836,9 +3861,25 @@ index 000000000..5b9c15ce2
 +	e->VTABLE->SetLocation(e, &u);
 +	e->Velocity.x = 0; e->Velocity.y = 0; e->Velocity.z = 0;
 +	keepValid = false;
++#ifdef CC_TILE_PET
++	{ extern void Tile_PetAgain(void); Tile_PetAgain(); }
++#endif
++#ifdef CC_TILE_DANGO
++	Tile_OverviewGlide();
++	Tile_RollCloseScreens();
++#else
 +	Tile_RollCloseScreens();
 +	Tile_OverviewSet(false);
++#endif
 +}
++#ifdef CC_TILE_DANGO
++/* Walk in where the player already is (a saved home: its file's own spot) */
++EMSCRIPTEN_KEEPALIVE void Tile_RollHere(void) {
++	struct Entity* e = &Entities.CurPlayer->Base;
++	/* a file holds whole blocks: the middle of that block, or you could stand half in a wall beside it */
++	Tile_RollPlace(Math_Floor(e->Position.x) + 0.5f, e->Position.y, Math_Floor(e->Position.z) + 0.5f, e->Yaw, e->Pitch);
++}
++#endif
 +/* Back on "New world": the world the player was in, as it was: 0. Opened from the start (nothing kept): back to the
 +   start, the view from above staying, and 2 (the page then shows the starting world again). 1: the kept world
 +   couldn't be opened. */
@@ -2856,6 +3897,9 @@ index 000000000..5b9c15ce2
 +/* a host's world arrives: close the start or "New world" (the host's world always wins, CC10) */
 +EMSCRIPTEN_KEEPALIVE void Tile_RollClose(void) {
 +	keepValid = false;
++#ifdef CC_TILE_DANGO
++	{ extern void GlideScreen_Close(void); GlideScreen_Close(); }
++#endif
 +	Tile_RollCloseScreens();
 +	Tile_OverviewSet(false);
 +}
@@ -2880,6 +3924,10 @@ index 000000000..5b9c15ce2
 +	if (which == 11) return (int)(ovSpin * 1000.0f);
 +	if (which == 12) return (int)(Overview_Distance() * ovZoom * 100.0f);   /* the view's distance from the middle (x 100) */
 +	if (which == 5) return Gui.ScreensCount;
++#ifdef CC_TILE_DANGO
++	if (which == 13) return glOn ? 1 + (int)(glT * 1000.0f) : 0;   /* gliding: how far along (x 1000) */
++	if (which == 14) return Game_ViewDistance;
++#endif
 +	if (which == 6) return Gui.InputGrab ? 1 : 0;
 +	return keepValid;
 +}

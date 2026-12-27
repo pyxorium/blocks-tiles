@@ -1,10 +1,13 @@
-"""Thunderbird Blocks and Mandala Blocks: assembles a tile folder (only what gets published) from the build outputs.
+"""Thunderbird Blocks, Mandala Blocks and Dango Blocks: assembles a tile folder (only what gets published) from the build outputs.
 
 Usage: python3 make_tile.py OUT_DIR --cc CLASSICUBE_DIR --pack PACK_DIR [--winter WINTER_PACK_DIR] --world SORIA_MORIA.cw
                             --page PAGE_DIR [--music MUSIC_DIR] [--sounds SOUNDS_DIR] [--card CARD.png] [--icon ICON.png]
                             [--builders BUILDERS_DIR]
   Mandala Blocks (stage 3): add --tile mandala --game ClassiCube-roll --mandala-pack MANDALA_PACK_DIR
                             --generator ../mandala/mandala.js, with --page page-mandala and no --world
+  Dango Blocks (stage 3): add --tile dango --game ClassiCube-dango --dango-packs DIR --mandala-pack MANDALA_PACK_DIR
+                            --generator ../dango/dango.js, with --page page-dango, --music: the three tunes (dango_music.py's output, or
+                            ../tiles/dango/static/music, the approved ones), no --world
   CLASSICUBE_DIR  the patched ClassiCube checkout after `make -f misc/makefiles/webtile.mk RELEASE=1`
   PACK_DIR        make_pack.py's output for Storybook (default.zip); shipped as static/packs/storybook.zip.bin
   WINTER_PACK_DIR make_pack.py's output for Winter (round 8); shipped as static/packs/winter.zip.bin
@@ -21,6 +24,8 @@ Usage: python3 make_tile.py OUT_DIR --cc CLASSICUBE_DIR --pack PACK_DIR [--winte
                   Mandala Blocks: ClassiCube-roll, from misc/makefiles/webtile-roll.mk); shipped as ClassiCube.js
   MANDALA_PACK_DIR make_pack.py's output for the Mandala pack; shipped as static/packs/mandala.zip.bin (Thunderbird
                   Blocks too since version 9: every blocks tile carries every pack, MT6)
+  --dango-packs   a folder with make_pack.py's output for each of the eight Dango colours: DIR/dango-dango/default.zip,
+                  DIR/dango-lavender/default.zip ...; shipped as static/packs/dango-<colour>.zip.bin
   --generator     mandala/mandala.js, shipped as mandala-gen.js: the same text made a plain script (each
                   "export " taken off the start of its line, wrapped so it sets window.MandalaGen), because a
                   tile's frame may refuse a module's request (modules are fetched with CORS)
@@ -35,13 +40,15 @@ LABEL = b'TBLOCKS1'
 ap = argparse.ArgumentParser()
 ap.add_argument('out'); ap.add_argument('--cc', required=True); ap.add_argument('--pack', required=True)
 ap.add_argument('--winter'); ap.add_argument('--world'); ap.add_argument('--page', required=True)
-ap.add_argument('--tile', default='thunderbird', choices=['thunderbird', 'mandala'])
-ap.add_argument('--game', default='ClassiCube'); ap.add_argument('--mandala-pack'); ap.add_argument('--generator')
+ap.add_argument('--tile', default='thunderbird', choices=['thunderbird', 'mandala', 'dango'])
+ap.add_argument('--game', default='ClassiCube'); ap.add_argument('--mandala-pack'); ap.add_argument('--dango-packs'); ap.add_argument('--generator')
 ap.add_argument('--card'); ap.add_argument('--icon')
 ap.add_argument('--music'); ap.add_argument('--sounds'); ap.add_argument('--builders')
 a = ap.parse_args()
 MANDALA = a.tile == 'mandala'
-if not MANDALA and not a.world: ap.error('--world is needed for Thunderbird Blocks')
+DANGO = a.tile == 'dango'
+if a.tile == 'thunderbird' and not a.world: ap.error('--world is needed for Thunderbird Blocks')
+if DANGO and not (a.dango_packs and a.generator): ap.error('Dango Blocks needs --dango-packs and --generator')
 if MANDALA and not (a.mandala_pack and a.generator): ap.error('Mandala Blocks needs --mandala-pack and --generator')
 
 OUT = a.out
@@ -59,22 +66,32 @@ copy(os.path.join(a.cc, a.game + '.js'), 'ClassiCube.js')
 labelled(os.path.join(a.cc, a.game + '.wasm'), 'static/ClassiCube.wasm.bin')
 os.makedirs(os.path.join(OUT, 'static', 'packs'))
 if a.mandala_pack: labelled(os.path.join(a.mandala_pack, 'default.zip'), 'static/packs/mandala.zip.bin')   # Thunderbird Blocks too since version 9 (MT6)
+if DANGO:
+    for c in ('dango', 'lavender', 'mint', 'peach', 'sky', 'butter', 'rose', 'ink'):
+        labelled(os.path.join(a.dango_packs, 'dango-' + c, 'default.zip'), f'static/packs/dango-{c}.zip.bin')
 labelled(os.path.join(a.pack, 'default.zip'), 'static/packs/storybook.zip.bin')
 if a.winter: labelled(os.path.join(a.winter, 'default.zip'), 'static/packs/winter.zip.bin')
 if a.world: labelled(a.world, 'static/soria-moria.cw.bin')
-if MANDALA:
+if MANDALA or DANGO:
     import re
     with open(a.generator, encoding='utf-8') as f: src = f.read()
     names = re.findall(r'^export (?:const|function) (\w+)', src, flags=re.M)
     body = re.sub(r'^export (const|function) ', r'\1 ', src, flags=re.M)
-    with open(os.path.join(OUT, 'mandala-gen.js'), 'w', encoding='utf-8', newline='\n') as f:
-        f.write('// Mandala Blocks: the world generator, mandala/mandala.js made a plain script by make_tile.py (each\n'
+    word = 'dango' if DANGO else 'mandala'
+    with open(os.path.join(OUT, word + '-gen.js'), 'w', encoding='utf-8', newline='\n') as f:
+        f.write(f'// {word.capitalize()} Blocks: the world generator, {word}/{word}.js made a plain script by make_tile.py (each\n'
                 '// "export " taken off; nothing else changed). Sets window.MandalaGen.\n'
                 "(function () {\n'use strict';\n" + body +
-                '\nwindow.MandalaGen = { ' + ', '.join(names) + ' };\n})();\n')
+                f'\nwindow.{word.capitalize()}Gen = {{ ' + ', '.join(names) + ' };\n})();\n')
 if a.music:
     os.makedirs(os.path.join(OUT, 'static', 'music'))
-    for kind in ('folk', 'ambient'):
+    if DANGO:
+        for n in ('little-hops', 'lullaby', 'tea-room'):   # dango_music.py's .ogg, or the labelled files of a tile already made
+            src = os.path.join(a.music, n + '.ogg')
+            if os.path.exists(src): labelled(src, f'static/music/{n}.ogg.bin')
+            else: copy(src + '.bin', f'static/music/{n}.ogg.bin')
+    else:
+      for kind in ('folk', 'ambient'):
         for i in (1, 2, 3):
             labelled(os.path.join(a.music, f'{kind}-{i}.ogg'), f'static/music/{kind}-{i}.ogg.bin')
 if a.sounds:
@@ -100,7 +117,15 @@ if a.builders:
     bundle(a.builders, ['builder-%d.png' % i for i in range(1, 7)], 'static/builders.bin')
 copy(os.path.join(a.cc, 'license.txt'), 'LICENSE-ClassiCube.txt')
 with open(os.path.join(OUT, 'ART-LICENSE.txt'), 'w') as f:
-  if MANDALA:
+  if DANGO:
+    f.write('Dango Blocks: the Dango texture pack in its eight colours, the Storybook, Winter and Mandala packs,\n'
+            'the worlds the generator rolls, their houses and furniture, the dango picture, the music (three\n'
+            'tunes) and the footsteps and block sounds, by Thunderbird Cafe, all generated from code for this\n'
+            'tile (no samples). Dedicated to the public domain under CC0 1.0:\n'
+            'https://creativecommons.org/publicdomain/zero/1.0/\n\n'
+            'Not ours, and not in this tile: a player\'s own Atmochi pet and the picture of its room, which the\n'
+            'page around the tile may hand over while they play. They are Atmochi\'s art (https://atmochi.pet).\n')
+  elif MANDALA:
     f.write('Mandala Blocks: the Mandala, Storybook and Winter texture packs, the worlds the\n'
             'generator rolls, the music (six pieces, folk and ambient) and the footsteps and block sounds,\n'
             'by Thunderbird Cafe, all generated from code for this tile (no samples).\n'
@@ -150,6 +175,18 @@ for root, _, names in os.walk(OUT):
         else:
             resources[rel] = {'content-type': TYPES[os.path.splitext(n)[1]]}
 manifest = {
+    'name': 'Dango Blocks',
+    'short_name': 'Dango Blocks',
+    # stage 3's words; to be made final when it is published
+    'description': ('A small cosy block world with a little house to furnish, made with the open-source ClassiCube engine '
+                    '(an independent project, not affiliated with or endorsed by ClassiCube). Opened in Raku with an Atmochi '
+                    'pet, the world is rolled from your pet, and it comes along as you build.'),
+    'categories': ['games'],
+    'sizing': {'width': 960, 'height': 540, 'minWidth': 480, 'minHeight': 270},
+    'icons': icons,
+    'screenshots': shots,
+    'resources': dict(sorted(resources.items(), key=lambda kv: (kv[0] != '/', kv[0]))),
+} if DANGO else {
     'name': 'Mandala Blocks',
     'short_name': 'Mandala Blocks',
     # stage 5 (owner, Dec 9): the engine named as the engine, not as the game
