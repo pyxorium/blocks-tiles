@@ -33,6 +33,12 @@ const BREAKS = [
   ['the Cove: sea on every side', 'a ledge in the sea floor', [['Math.min(4, 1 + (-e >> 5))', 'Math.min(Math.min(x, z, W - 1 - x, L - 1 - z) < 8 ? 2 : 4, 1 + (-e >> 5))']]],
   ['the Cove: beach, dunes', 'an arch with no way through', [['outside <= 0 && inside > 0', 'outside <= 0']]],
   ['defines every block', 'a block left out of the file', [['.filter((d) => own[d.id])', '.filter((d) => own[d.id] && d.id !== 117)']]],
+  // stage 3: rooms from their records
+  ['a room from its record: its paper', 'room: paper by kind only', [["starPaper: { '*': 'stars' }", "starPaper: { night: 'stars' }"]]],
+  ['a room from its record: its paper', 'room: a bare shelf kept', [['if (!spot || !used)', 'if (!spot)']]],
+  ['a room from its record: its paper', 'room: names not checked', [["nearest = (table, s) => { const t = s && Object.hasOwn(table, s.item) ? table[s.item] : {}; return Object.hasOwn(t, s && s.variant) ? t[s.variant] : t['*']; }", "nearest = (table, s) => { const t = (s && table[s.item]) || {}; return t[s && s.variant] || t['*'] || (s && t.name); }"]]],
+  ['a room from its record: you can', 'room: things in the way in', [['(X === 8 && z > 5) || ', '']]],
+  ['a room from its record: you can', 'room: a bookcase before the picture', [['((X > 6 && X < 10) || !free(X, 2, 4))', '(!free(X, 2, 4))']]],
 ];
 const clean = spawnSync('node', ['--test', '--test-reporter=tap', test], { encoding: 'utf8' });
 if (clean.status !== 0) { console.log('the generator itself must pass every check first'); process.exit(1); }

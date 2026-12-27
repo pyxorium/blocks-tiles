@@ -9,7 +9,7 @@ stay byte for byte the same, so any change to a land, a colour or a block number
   The same input gives the same bytes in Node and browsers. The furniture's block numbers (100 to 213) are saved in every world:
   add to the end, never renumber.
 - `test/`: `node --test dango/test/*.test.mjs` (also part of `npm test`). `node dango/test/prove.mjs` breaks the generator in
-  24 ways and shows each one is caught (about twenty minutes; the checks alone take about three). `make-expected.mjs` records the worlds' checksums again after a
+  29 ways and shows each one is caught (about twenty minutes; the checks alone take about three). `make-expected.mjs` records the worlds' checksums again after a
   change on purpose. `python3 dango/check_browser.py` compares Chromium's bytes with Node's.
 - Pictures: `topview.mjs` (from above, with `pack_colours.py`), `shots.py` and `view_world.mjs` (in the real game), `sheets.py`.
 

@@ -273,10 +273,11 @@ test('a room from its record: its paper and floor, what we have drawn, and nothi
 test('a room from its record: you can walk in to the back, the picture\'s place is clear, and the land is the same', () => {
   const recipe = { seed: 1732643716, choices: { land: 'meadow', colour: 'ink' } }, plain = build(recipe);
   const crowd = []; for (const row of ['rear', 'back', 'front']) for (let x = 4; x < 128; x += 8) crowd.push({ place: `${row}:${x}`, item: ['longLowTable', 'bookcase', 'sunflower', 'tv', 'desk'][crowd.length % 5], variant: '' });
-  for (const slots of [FULL, crowd, []]) {
+  const middle = slotsOf({ 'rear:64': 'bookcase/oak', 'rear:50': 'floorLamp/mint', 'rear:78': 'tv/mint' });      // all want the picture's place
+  for (const slots of [FULL, crowd, middle, []]) {
     const w = build(recipe, { kind: 'room', slots });
     for (let z = 6; z <= 11; z++) for (const y of [1, 2]) assert.equal(houseAt(w, 8, y, z), B.AIR);
-    for (const x of [7, 8, 9]) for (const y of [2, 3]) assert.ok([B.AIR, B.COMICS, B.PAD].includes(houseAt(w, x, y, 5)) || y === 2, `${x},${y}`);
+    for (const x of [7, 8, 9]) for (const y of [2, 3]) assert.equal(houseAt(w, x, y, 5), B.AIR, `before the picture: ${x},${y}`);
     assert.ok(walk(w, w.spawn).has(96, 24, 94), 'to the middle of the room');
     for (let i = 0; i < w.blocks.length; i++) if (w.blocks[i] !== plain.blocks[i]) {
       const x = i % 192, z = ((i / 192) | 0) % 192; assert.ok(x >= 92 && x <= 100 && z >= 92 && z <= 99, 'only inside the house');
