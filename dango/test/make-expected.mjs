@@ -1,4 +1,4 @@
-// Writes the SHA-256 of each recorded recipe's .cw. Version 1 is NOT frozen until stage 2's two rounds are approved.
+// Writes the SHA-256 of each recorded recipe's .cw. Version 1 is NOT frozen until stage 2's round 2 is approved.
 //   node dango/test/make-expected.mjs > dango/test/expected-v1.json
 import crypto from 'node:crypto';
 import { roll } from '../dango.js';

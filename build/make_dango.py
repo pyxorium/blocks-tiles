@@ -5,7 +5,7 @@ One set of blocks for everyone; blocks(accent) recolours the special things (DG3
 bricks, and the house's wallpaper and cushions. Accents: Atmochi's seven colours in our own shades, and 'dango' (no
 pet: pink, white and green).
 
-The furniture (slots 112 to 144, empty in every other pack): each piece is one box in one block cell with a 16 x 16
+The furniture (slots 112 to 148, empty in every other pack): each piece is one box in one block cell with a 16 x 16
 picture on each face, as a ClassiCube block definition allows. A face shows the part of its picture the box covers.
 The blocks themselves (ids, boxes, which slot on which face) are in dango/dango.js, HOUSE_BLOCKS.
 """
@@ -104,7 +104,8 @@ def blocks(accent, storybook, merge):
 # ---------- the furniture ----------
 SLOTS = {k: 112 + i for i, k in enumerate(
     ['wall', 'skirt', 'floor', 'tvf', 'tvs', 'tvt', 'ant', 'dlf', 'dt', 'ds', 'drf', 'cs', 'ct', 'gt', 'gs', 'ceil',   # 112-127
-     'boards', 'mat', 'mside', 'cushA', 'cushB', 'tt', 'tl', 'tm', 'tr', 'te', 'pot', 'ps', 'pt', 'vs', 'vt', 'cs2', 'ct2'])}  # 128-144
+     'boards', 'mat', 'mside', 'cushA', 'cushB', 'tt', 'tl', 'tm', 'tr', 'te', 'pot', 'ps', 'pt', 'vs', 'vt', 'cs2', 'ct2',   # 128-144
+     'leafu', 'green', 'greenu', 'ladder'])}  # 145-148
 PAL = {'o': '#7e6cab', 'b': '#e1d9f6', 'B': '#cfc4ec', 'k': '#574b70', 'g': '#7ea6c9', 'G': '#a9cfe6', 'h': '#9fcf9a',
        'H': '#c5e6b6', 'w': '#fdfaf4', 'p': '#f6a9bf', 'y': '#f8dc8e', 'm': '#a5dcc4', 'c': '#fbd2b4', 't': '#d9a878',
        'T': '#e9c093', 'd': '#c08d60', 'e': '#efcda4', 'n': '#a37650', 'a': '#a596c9', 'r': '#ee7f8c', 'u': '#7fb6ea',
@@ -204,9 +205,30 @@ def tea_pictures(accent):
     }
 
 
+GREEN = ['#86bf8c', '#90c895', '#9bd19e', '#a7daa9', '#b6e3b5']      # the Woods' green leaves: the same for everyone (DG68)
+UNDER = 1.2                                                         # how much lighter the leaves' undersides are (DG69: a touch)
+
+
+def wood_pictures(accent):
+    """The Woods' leaves and the ladder. The game darkens every bottom face to half, so the leaves' undersides get a paler
+    picture of their own."""
+    def leaf(cols):
+        keep = mt.P['leaves']; mt.P['leaves'] = cols
+        try: return mt.leaves()
+        finally: mt.P['leaves'] = keep
+    def lighter(c):                       # brighter while the colour has room, then paler (paler alone turns pinks grey)
+        room = min(UNDER, 255 / max(rgb(c))); return mix(times(c, room), '#ffffff', UNDER - room)
+    def under(cols): return leaf([lighter(c) for c in cols])
+    P = dict(PAL)
+    rung, gap = '..tT' + 'e' * 8 + 'Tt..', '..tT........Tt..'
+    shade = '..tT' + 'd' * 8 + 'Tt..'
+    return {'leafu': under(mt.P['leaves']), 'green': leaf(GREEN), 'greenu': under(GREEN),
+            'ladder': mt.sprite_from([gap, rung, shade, gap] * 4, P)}
+
+
 def furniture(accent):
     """{slot: picture} for make_terrain.build."""
-    pics = dict(house_pictures(accent), **tea_pictures(accent))
+    pics = dict(house_pictures(accent), **tea_pictures(accent), **wood_pictures(accent))
     assert set(pics) == set(SLOTS), set(pics) ^ set(SLOTS)
     return {SLOTS[k]: im for k, im in pics.items()}
 

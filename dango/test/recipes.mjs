@@ -7,3 +7,7 @@ export const RECIPES = Object.fromEntries([1, 2, 3, 4, 7, 8, 10, 16, 18, 23, 441
   return [`meadow-${choices.colour}-${seed}${house ? '-room' : ''}`, { recipe: { seed, choices }, house }];
 }));
 RECIPES['start'] = { recipe: START_RECIPE };
+// round 2: every special feature of the Woods and the Cove, and every colour, at least once
+for (const land of ['woods', 'cove']) [1, 2, 3, 4, 5, 6, 14, 2147483647].forEach((seed, i) => {
+  const choices = { land, colour: colours[i % 8] }; RECIPES[`${land}-${choices.colour}-${seed}`] = { recipe: { seed, choices } };
+});
