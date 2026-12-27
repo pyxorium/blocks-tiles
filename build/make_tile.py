@@ -177,8 +177,8 @@ for root, _, names in os.walk(OUT):
 manifest = {
     'name': 'Dango Blocks',
     'short_name': 'Dango Blocks',
-    # stage 3's words; to be made final when it is published
-    'description': ('A small cosy block world with a little house to furnish, made with the open-source ClassiCube engine '
+    # as published (Dec 26; "cozy" is the owner's spelling)
+    'description': ('A small cozy block world with a little house to furnish, made with the open-source ClassiCube engine '
                     '(an independent project, not affiliated with or endorsed by ClassiCube). Opened in Raku with an Atmochi '
                     'pet, the world is rolled from your pet, and it comes along as you build.'),
     'categories': ['games'],

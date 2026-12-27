@@ -1,7 +1,7 @@
 {
   "name": "Dango Blocks",
   "short_name": "Dango Blocks",
-  "description": "A small cosy block world with a little house to furnish, made with the open-source ClassiCube engine (an independent project, not affiliated with or endorsed by ClassiCube). Opened in Raku with an Atmochi pet, the world is rolled from your pet, and it comes along as you build.",
+  "description": "A small cozy block world with a little house to furnish, made with the open-source ClassiCube engine (an independent project, not affiliated with or endorsed by ClassiCube). Opened in Raku with an Atmochi pet, the world is rolled from your pet, and it comes along as you build.",
   "categories": [
     "games"
   ],
