@@ -16,6 +16,7 @@ build/ClassiCube/
 # Local test copies and installs
 tile-test/
 tile-test-mandala/
+tile-test-dango/
 tile-test-together/
 tile-test-mandala-together/
 node_modules/

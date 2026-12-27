@@ -37,6 +37,10 @@
             "ref": "com.atproto.repo.strongRef",
             "description": "The block-building tile the world opens in, copied from its record."
           },
+          "home": {
+            "type": "boolean",
+            "description": "True when the world is its builder's home, copied from its record."
+          },
           "createdAt": {
             "type": "string",
             "format": "datetime",

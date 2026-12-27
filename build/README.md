@@ -485,6 +485,13 @@ Messages to a host (draft, the shared layer): see the top of `page/tile-host.js`
   in the project; the approved renders are in `tiles/dango/static/music/`, which `--music` also accepts.
 - `python3 make_tile.py ../tiles/dango --tile dango --game ClassiCube-dango --cc CC --pack STORYBOOK --winter WINTER
   --mandala-pack MANDALA --dango-packs DIR --generator ../dango/dango.js --page page-dango --music ../tiles/dango/static/music
-  --sounds SOUNDS --builders BUILDERS` (copy the tunes elsewhere first: the output folder is emptied).
+  --sounds SOUNDS --builders BUILDERS --card card-dango/card.png --icon card-dango/icon.png` (copy the tunes elsewhere first:
+  the output folder is emptied).
+- `card-dango\` (stage 4, chosen Dec 26): the card (1280 x 720, wrapped in `screenshot.svg`) and `screenshot.png` (1200 x 630, the
+  PNG card set after publishing with the Foundry's `scripts/set-tile-screenshot.mjs`), the fixed Meadow (seed 64) from the path,
+  photographed in the shipped game with its interface hidden (F1); the icon (256 x 256), the skewer lamp. All our own drawings:
+  no Atmochi pet is shown. Pictures, so a rebuild keeps them; the JPEG inside each SVG may come out in other bytes elsewhere.
+- Raku's side (stage 4): `src\companion.js` in pyxorium/raku; it knows this tile by `/dango-gen.js` and the publishing account, so
+  that file must keep its name.
 - `check_dango.py ../tiles/dango ../dango/test/expected-v1.json OUT [part ...]`; `prove_dango.py` breaks the tile and shows it is
   caught. Also run on it: `check_together.py`, `check_touch_scroll.py`, `check_long_press.py`, `check_chains_roll.py OUT a dango`.

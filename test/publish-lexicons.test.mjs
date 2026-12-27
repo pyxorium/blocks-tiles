@@ -30,7 +30,7 @@ test('the lexicon: W8 (claude/classicube-round7-notes.md)', () => {
   assert.equal(m.key, 'tid');
   assert.deepEqual(m.record.required, ['title', 'world', 'size', 'contentRights', 'createdAt']);
   const p = m.record.properties;
-  assert.deepEqual(Object.keys(p).sort(), ['basedOn', 'contentRights', 'createdAt', 'gateways', 'lastGateway', 'pack', 'poster', 'recipe', 'size', 'tile', 'title', 'updatedAt', 'world']);
+  assert.deepEqual(Object.keys(p).sort(), ['basedOn', 'contentRights', 'createdAt', 'gateways', 'home', 'lastGateway', 'pack', 'poster', 'recipe', 'size', 'tile', 'title', 'updatedAt', 'world']);
   assert.deepEqual([p.title.minLength, p.title.maxGraphemes], [1, 100], 'a title of up to 100 characters');
   // the .cw file as it is, up to 5 MB; application/gzip is what Bluesky's PDS stores it as (it sniffs uploads)
   assert.equal(p.world.type, 'blob');
@@ -69,7 +69,8 @@ test("the world's pack (round 8, claude/classicube-round8-notes.md, Open: DECIDE
   assert.deepEqual(b.required, ['name']);
   assert.deepEqual(Object.keys(b.properties), ['name']);
   assert.equal(b.properties.name.type, 'string');
-  assert.deepEqual(b.properties.name.knownValues, ['storybook', 'winter', 'mandala'], "the tiles' names (pack-chosen, world-saved); mandala: Mandala Blocks' pack (claude/mandala-blocks-notes.md, S4-2)");
+  assert.deepEqual(b.properties.name.knownValues, ['storybook', 'winter', 'mandala', ...['dango', 'lavender', 'mint', 'peach', 'sky', 'butter', 'rose', 'ink'].map((c) => `dango-${c}`)],
+    "the tiles' names (pack-chosen, world-saved); mandala: Mandala Blocks' pack (claude/mandala-blocks-notes.md, S4-2); dango-…: Dango Blocks' eight colours (claude/dango-blocks-plan.md, DG42)");
   assert.equal(b.properties.name.enum, undefined, 'knownValues, not a closed list');
 });
 
@@ -108,7 +109,7 @@ test("the world's recipe (Mandala Blocks stage 4, claude/mandala-blocks-notes.md
   assert.deepEqual(Object.keys(r.properties), ['generator', 'version', 'seed', 'choices']);
   const g = r.properties.generator;
   assert.deepEqual([g.type, g.minLength, g.maxLength], ['string', 1, 64]);
-  assert.deepEqual(g.knownValues, ['mandala'], 'knownValues: other generators may come');
+  assert.deepEqual(g.knownValues, ['mandala', 'dango'], 'knownValues: other generators may come');
   assert.equal(g.enum, undefined, 'knownValues, not a closed list');
   const v = r.properties.version;
   assert.deepEqual([v.type, v.minimum], ['integer', 1], "the generator's version");
@@ -142,13 +143,21 @@ test("the list space (PW2, PW9): one per account, key self, holding your worlds'
   assert.deepEqual(m.collections, [WORLD_REF, SHARED_REF]);
 });
 
+test("the pet's home (Dango Blocks stage 4, claude/dango-blocks-plan.md, DG18): one optional yes or no, on the world and on its private list entry", () => {
+  for (const id of [ID, WORLD_REF]) {
+    const rec = lex(id).defs.main.record;
+    assert.equal(rec.properties.home.type, 'boolean', id);
+    assert.ok(!rec.required.includes('home'), `${id}: worlds saved so far stay valid`);
+  }
+});
+
 test("a world's entry in your list (worldRef): the world's address, a copy of its title, picture and tile", () => {
   const l = lex(WORLD_REF);
   const m = l.defs.main;
   assert.deepEqual([m.type, m.key], ['record', 'tid'], "its key the world's space key");
   assert.deepEqual(m.record.required, ['world', 'title', 'createdAt']);
   const p = m.record.properties;
-  assert.deepEqual(Object.keys(p), ['world', 'title', 'poster', 'tile', 'createdAt', 'updatedAt']);
+  assert.deepEqual(Object.keys(p), ['world', 'title', 'poster', 'tile', 'home', 'createdAt', 'updatedAt']);
   assert.deepEqual([p.world.type, p.world.format], ['string', 'at-uri'], 'an at:space/… address');
   const w = lex(ID).defs.main.record.properties;
   assert.deepEqual([p.title.minLength, p.title.maxLength, p.title.maxGraphemes], [w.title.minLength, w.title.maxLength, w.title.maxGraphemes], "the world record's title limits");

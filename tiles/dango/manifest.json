@@ -11,8 +11,20 @@
     "minWidth": 480,
     "minHeight": 270
   },
-  "icons": [],
-  "screenshots": [],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "256x256",
+      "type": "image/svg+xml"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshot.svg",
+      "sizes": "1280x720",
+      "type": "image/svg+xml"
+    }
+  ],
   "resources": {
     "/": {
       "content-type": "text/html",
@@ -29,6 +41,12 @@
     },
     "/dango-gen.js": {
       "content-type": "text/javascript"
+    },
+    "/icon.svg": {
+      "content-type": "image/svg+xml"
+    },
+    "/screenshot.svg": {
+      "content-type": "image/svg+xml"
     },
     "/static/ClassiCube.wasm.bin": {
       "content-type": "application/octet-stream"
